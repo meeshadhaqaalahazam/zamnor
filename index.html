@@ -295,7 +295,7 @@ const NAV = [
   { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
   { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock'], ['saved', 'Saved reports']] },
-  { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
+  { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point & counts'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
 ];
 
 // ================= Example data (Zambian kwacha, grams) =================
@@ -311,7 +311,8 @@ const EXAMPLE = {
   milkBought: [],
   machineMilk: [],
   salaries: [],
-  reports: []
+  reports: [],
+  counts: []
 };
 
 const STORE_KEY = 'somzam-live';
@@ -400,17 +401,36 @@ function deriveMachineMilk() {
 const deriveRows = {
   intake: () => deriveIntake().rows,
   sales: () => S.sales.map(r => ({ total: num(r.grams) * num(r.price) })),
+  counts: () => {
+    const out = S.counts.map(() => ({}));
+    [['dcash', cashMoves()], ['dmilk', milkMoves()], ['dminerals', stockMoves()]].forEach(([k, r]) => r.moves.forEach(m => { if (m.count) out[m.ci][k] = m.diff; }));
+    return out;
+  },
   machines: () => { const d = deriveMachineMilk(); return S.machines.map(m => ({ lost: d.lost[norm(m.no)] || 0 })); }
 };
+
+// Weekly / monthly counts: on the count date (start of the day) the balance becomes what was counted.
+// The difference with what SomZam expected is shown as a "count" line, so every later total starts from the count.
+function runMoves(mv, start, field, fmt) {
+  S.counts.forEach((c, i) => { if (c.date && !isBlank(c[field])) mv.push({ date: c.date, count: true, ci: i, value: num(c[field]), what: (c.period || 'Week') + 'ly count', inn: 0, out: 0 }); });
+  mv.sort((a, b) => String(a.date).localeCompare(String(b.date)) || (b.count ? 1 : 0) - (a.count ? 1 : 0));
+  let bal = start;
+  mv.forEach(m => {
+    if (m.count) {
+      m.diff = m.value - bal; m.inn = Math.max(0, m.diff); m.out = Math.max(0, -m.diff); bal = m.value;
+      m.who = `Counted ${fmt(m.value)}` + (Math.abs(m.diff) < 0.005 ? ' · matches' : ` · ${m.diff < 0 ? 'short' : 'more than expected'} ${fmt(Math.abs(m.diff))}`) + (S.counts[m.ci].note ? ' · ' + S.counts[m.ci].note : '');
+    } else bal += m.inn - m.out;
+    m.bal = bal;
+  });
+  return { moves: mv, now: bal };
+}
+const chipMove = r => r.count ? chip(r.what, 'neutral') : chip(r.what, r.inn ? 'in' : 'out');
 
 function stockMoves() {
   const mv = [];
   S.intake.forEach(r => { if (num(r.grams)) mv.push({ date: r.date, who: r.customer, inn: num(r.grams), out: 0, what: 'Brought in by customer' }); });
   S.sales.forEach(r => { if (num(r.grams)) mv.push({ date: r.date, who: r.buyer, inn: 0, out: num(r.grams), what: 'Sold' }); });
-  mv.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  let bal = num(S.start.minerals);
-  mv.forEach(m => { bal += m.inn - m.out; m.bal = bal; });
-  return { moves: mv, now: bal };
+  return runMoves(mv, num(S.start.minerals), 'minerals', G);
 }
 
 function milkMoves() {
@@ -421,10 +441,7 @@ function milkMoves() {
     if (num(r.added)) mv.push({ date: r.date, who, inn: 0, out: num(r.added), what: 'Into machine' });
     if (isNewMilk(r) && num(r.back)) mv.push({ date: r.date, who, inn: num(r.back), out: 0, what: 'Back from machine' });
   });
-  mv.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  let bal = num(S.start.milk);
-  mv.forEach(m => { bal += m.inn - m.out; m.bal = bal; });
-  return { moves: mv, now: bal };
+  return runMoves(mv, num(S.start.milk), 'milk', G);
 }
 
 function cashMoves() {
@@ -435,10 +452,7 @@ function cashMoves() {
   S.expenses.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: r.category || 'Expense', who: r.desc, inn: 0, out: num(r.amount) }); });
   S.milkBought.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: 'Milk bought', who: r.from, inn: 0, out: num(r.amount) }); });
   S.salaries.forEach(r => { if (r.status === 'Paid' && num(r.salary)) mv.push({ date: r.paidOn || todayStr(), what: 'Salary paid', who: r.name, inn: 0, out: num(r.salary) }); });
-  mv.sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  let bal = num(S.start.cash);
-  mv.forEach(m => { bal += m.inn - m.out; m.bal = bal; });
-  return { moves: mv, now: bal };
+  return runMoves(mv, num(S.start.cash), 'cash', K0);
 }
 
 // Money in / out for a period filter (date string -> boolean)
@@ -533,6 +547,21 @@ const SHEETS = {
     ],
     blank: () => ({ date: todayStr(), customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '' })
   },
+  counts: {
+    cols: [
+      { k: 'date', h: 'Date counted (morning)', t: 'date', w: 170 },
+      { k: 'period', h: 'Week / month', t: 'select', opts: ['Week', 'Month'], w: 120 },
+      { k: 'cash', h: 'Cash counted (K)', t: 'num', w: 140 },
+      { k: 'milk', h: 'Milk counted (g)', t: 'num', w: 140 },
+      { k: 'minerals', h: 'Minerals counted (g)', t: 'num', w: 155 },
+      { k: 'dcash', h: 'Cash difference', t: 'calc', f: 'dK', w: 140 },
+      { k: 'dmilk', h: 'Milk difference', t: 'calc', f: 'dG', w: 130 },
+      { k: 'dminerals', h: 'Minerals difference', t: 'calc', f: 'dG', w: 150 },
+      { k: 'note', h: 'Note', t: 'text', w: 200 }
+    ],
+    blank: () => ({ date: monday(todayStr()), period: 'Week', cash: '', milk: '', minerals: '', note: '' }),
+    after: () => renderStartNow()
+  },
   machines: {
     cols: [
       { k: 'no', h: 'Machine no.', t: 'text', w: 110 },
@@ -553,6 +582,7 @@ function fmtCell(f, v) {
   if (f === 'n') return String(Math.round(v * 100) / 100);
   if (f === 'pay') return v < 0 ? 'Still owes ' + K(-v) : K(v);
   if (f === 'lost') return lostText(v);
+  if (f === 'dK' || f === 'dG') { const t = f === 'dK' ? K0 : G; return Math.abs(v) < 0.005 ? 'matches' : (v < 0 ? 'short ' : '+ ') + t(Math.abs(v)); }
   return esc(v);
 }
 
@@ -589,7 +619,7 @@ function refreshSheet(key) {
       const c = sh.cols.find(x => x.k === td.dataset.calc);
       const v = (D[+td.dataset.r] || {})[c.k];
       td.textContent = fmtCell(c.f, v).replace(/&amp;/g, '&');
-      td.classList.toggle('owe', (c.f === 'pay' && v < 0) || (c.f === 'lost' && v > 0));
+      td.classList.toggle('owe', (c.f === 'pay' && v < 0) || (c.f === 'lost' && v > 0) || ((c.f === 'dK' || c.f === 'dG') && v < -0.005));
     });
     table.querySelectorAll('[data-total]').forEach(td => {
       const k = td.dataset.total; if (!k) return;
@@ -727,7 +757,7 @@ V.dashboard = () => {
 
 V.start = () => {
   const f = (k, label, help, type = 'text') => `<div class="field"><label for="st-${k}">${label}</label><input${isOwner() ? '' : ' disabled'} id="st-${k}" data-start="${k}" type="${type}" ${type === 'text' ? 'inputmode="decimal"' : ''} value="${esc(S.start[k])}"><small>${help}</small></div>`;
-  return head('Starting point', 'Fill this in once, on the day you start using SomZam: what you have right now. After that, every sale, payment, expense and milk use is added or taken off automatically.') + `
+  return head('Starting point and counts', 'Part 1 and 2 you fill in once, on the day you start. Part 3 every week or month: what you counted. Everything after that is added or taken off automatically.') + `
   <div class="card" style="max-width:760px"><h2>1. What you have today</h2><div class="form">
     ${f('date', 'Start date', 'The day you counted everything', 'date')}
     ${f('cash', 'Cash in hand (K)', 'Count the cash in the office')}
@@ -735,13 +765,15 @@ V.start = () => {
     ${f('minerals', 'Minerals in stock (g)', 'Minerals you have not sold yet')}
   </div>${isOwner() ? saveBar() : ''}</div>
   <div class="card"><h2>2. Customers who already owe an advance</h2><p class="note" style="margin:0 0 10px">Advances from before you started. They are taken off the next time the customer brings minerals.</p>${sheetBlock('startAdv', 'Add customer')}</div>
+  <div class="card"><h2>3. Weekly and monthly counts</h2><p class="note" style="margin:0 0 10px">At the start of every week or month, count the cash, the milk in the store and the minerals, and type it here (leave a box empty if you did not count it).
+    From that morning on, everything is calculated from what you counted: sales and money in are added, usage and payments are taken off. The difference shows if something is short compared to what SomZam expected.</p>${sheetBlock('counts', 'Add count')}</div>
   <div class="card"><h2>What you have now</h2><div id="startNow"></div></div>`;
 };
 function renderStartNow() { const el = document.getElementById('startNow'); if (el) el.innerHTML = nowKpis(); }
 
 V.cash = () => {
   const c = cashMoves();
-  const inn = sum(c.moves, m => m.inn), out = sum(c.moves, m => m.out);
+  const inn = sum(c.moves.filter(m => !m.count), m => m.inn), out = sum(c.moves.filter(m => !m.count), m => m.out);
   return head('Cash book', 'Cash in hand. It starts from the cash on the Starting point and changes with every paid sale, payment to customers, advance, expense, milk purchase and paid salary. Nothing to type here.', saveReportBtn()) + `
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Cash in hand now</span><span class="value ${c.now < 0 ? 'c-out' : ''}">${K0(c.now)}</span><span class="note">Count the cash to check</span></div>
@@ -750,7 +782,7 @@ V.cash = () => {
     ${kpiLink('#start', 'Starting cash', K0(num(S.start.cash)), 'On ' + (dshort(S.start.date) || 'start date') + ' · change on Starting point')}
   </div>
   <div class="card"><h2>Every movement</h2>${dataTable([
-    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => r.start ? chip('Starting cash', 'neutral') : chip(r.what, r.inn ? 'in' : 'out') }, { h: 'Who / what for', f: r => esc(r.who) },
+    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => r.start ? chip('Starting cash', 'neutral') : chipMove(r) }, { h: 'Who / what for', f: r => esc(r.who) },
     { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${K0(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${K0(r.out)}</span>` : '' },
     { h: 'Cash after', num: 1, f: r => `<b>${K0(r.bal)}</b>` }
   ], [...c.moves].reverse().concat([{ start: 1, date: S.start.date, who: '', inn: 0, out: 0, bal: num(S.start.cash) }]))}</div>`;
@@ -797,9 +829,11 @@ function periodReport(kind) {
   const daily = [...S.sales, ...S.expenses, ...S.intake, ...S.advances, ...S.milkBought, ...S.machineMilk];
   const keys = [...new Set(daily.map(r => r.date).filter(Boolean).map(keyOf))].sort();
   if (!keys.length) return `<div class="card"><p class="note" style="margin:0">Nothing entered yet. As soon as the daily sheets have rows, this report fills itself.</p></div>`;
-  const cash = cashMoves(), mm = deriveMachineMilk(), intakeD = deriveIntake().rows;
+  const cash = cashMoves(), mm = deriveMachineMilk(), intakeD = deriveIntake().rows, stMoves = stockMoves().moves, mkMoves = milkMoves().moves;
   const upTo = (arr, k, f) => sum(arr.filter(r => r.date && keyOf(r.date) <= k), f);
-  const before = (arr, k, f) => sum(arr.filter(r => r.date && keyOf(r.date) < k), f);
+  const firstDay = k => kind === 'week' ? k : k + '-01';
+  const before = (arr, k, f) => sum(arr.filter(r => r.date && (keyOf(r.date) < k || (r.count && r.date === firstDay(k)))), f);
+  const countedAt = (arr, k) => arr.some(r => r.count && r.date === firstDay(k));
   const calc = k => {
     const inP = d => d && keyOf(d) === k;
     const m = money(inP, kind === 'month');
@@ -810,10 +844,10 @@ function periodReport(kind) {
       count: s.length, soldG: sum(s, r => num(r.grams)), paid: sum(s.filter(r => r.status === 'Paid'), r => num(r.grams) * num(r.price)),
       inG: sum(S.intake.filter(r => inP(r.date)), r => num(r.grams)),
       milkUsed: sum(milkRows, x => num(x.r.added)), milkLost: sum(milkRows, x => (x.d && x.d.lost) || 0),
-      cashStart: num(S.start.cash) + before(cash.moves, k, x => x.inn - x.out),
+      cashStart: num(S.start.cash) + before(cash.moves, k, x => x.inn - x.out), cashCounted: countedAt(cash.moves, k),
       cashEnd: num(S.start.cash) + upTo(cash.moves, k, x => x.inn - x.out),
-      stockEnd: num(S.start.minerals) + upTo(S.intake, k, r => num(r.grams)) - upTo(S.sales, k, r => num(r.grams)),
-      milkEnd: num(S.start.milk) + upTo(S.milkBought, k, r => num(r.grams)) - upTo(S.machineMilk, k, r => num(r.added) - (isNewMilk(r) ? num(r.back) : 0))
+      stockEnd: num(S.start.minerals) + upTo(stMoves, k, x => x.inn - x.out),
+      milkEnd: num(S.start.milk) + upTo(mkMoves, k, x => x.inn - x.out)
     };
   };
   const rows = keys.map(calc);
@@ -850,7 +884,7 @@ function periodReport(kind) {
   </div>
   <div class="result"><span>Result for ${c.label} (money in − money out)</span>${signedK(c.net)}</div>
   <div class="grid g-kpi">
-    <div class="card kpi"><span class="label">Cash</span><span class="value">${K0(c.cashEnd)}</span><span class="note">At the end · was ${K0(c.cashStart)} at the start</span></div>
+    <div class="card kpi"><span class="label">Cash</span><span class="value">${K0(c.cashEnd)}</span><span class="note">At the end · was ${K0(c.cashStart)} at the start${c.cashCounted ? ' (counted)' : ''}</span></div>
     <div class="card kpi"><span class="label">Minerals</span><span class="value">${G(c.stockEnd)}</span><span class="note">In stock at the end · +${G(c.inG)} in, −${G(c.soldG)} sold</span></div>
     <div class="card kpi"><span class="label">Milk</span><span class="value">${G(c.milkEnd)}</span><span class="note">In stock at the end · ${G(c.milkUsed)} into machines</span></div>
     <div class="card kpi"><span class="label">Milk lost</span><span class="value ${c.milkLost > 0 ? 'c-out' : ''}">${lostText(c.milkLost)}</span><span class="note">${c.milkLost > 0 ? 'About ' + K0(c.milkLost * num(S.settings.milkPrice)) : 'Nothing lost'}</span></div>
@@ -898,8 +932,9 @@ V['report-day'] = () => {
   const salTotal = sum(salPaid, r => num(r.salary));
   const moneyOut = m.out + salTotal;
   const cash = cashMoves(), dayMoves = cash.moves.filter(x => x.date === D);
-  const cashStart = num(S.start.cash) + sum(cash.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
-  const cashEnd = cashStart + sum(dayMoves, x => x.inn - x.out);
+  const morning = x => x.date && (x.date < D || (x.count && x.date === D));
+  const cashStart = num(S.start.cash) + sum(cash.moves.filter(morning), x => x.inn - x.out);
+  const cashEnd = cashStart + sum(dayMoves.filter(x => !x.count), x => x.inn - x.out);
   const intakeD = deriveIntake().rows, mm = deriveMachineMilk();
   const intake = S.intake.map((r, i) => ({ r, d: intakeD[i] || {} })).filter(x => onDay(x.r.date));
   const advances = S.advances.filter(r => onDay(r.date));
@@ -907,10 +942,10 @@ V['report-day'] = () => {
   const expenses = S.expenses.filter(r => onDay(r.date));
   const bought = S.milkBought.filter(r => onDay(r.date));
   const milkRows = S.machineMilk.map((r, i) => ({ r, d: mm.rows[i] || {} })).filter(x => onDay(x.r.date));
-  const mv = milkMoves(), milkStart = num(S.start.milk) + sum(mv.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
-  const milkEnd = milkStart + sum(mv.moves.filter(x => x.date === D), x => x.inn - x.out);
-  const st = stockMoves(), minStart = num(S.start.minerals) + sum(st.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
-  const minEnd = minStart + sum(st.moves.filter(x => x.date === D), x => x.inn - x.out);
+  const mv = milkMoves(), milkStart = num(S.start.milk) + sum(mv.moves.filter(morning), x => x.inn - x.out);
+  const milkEnd = milkStart + sum(mv.moves.filter(x => x.date === D && !x.count), x => x.inn - x.out);
+  const st = stockMoves(), minStart = num(S.start.minerals) + sum(st.moves.filter(morning), x => x.inn - x.out);
+  const minEnd = minStart + sum(st.moves.filter(x => x.date === D && !x.count), x => x.inn - x.out);
   const net = m.sales - moneyOut;
   const none = t => `<p class="note" style="margin:0">${t}</p>`;
   const card = (title, body, href) => `<div class="card"><h2>${title}${href ? `<a class="link no-print" href="${href}">Open →</a>` : ''}</h2>${body}</div>`;
@@ -936,7 +971,7 @@ V['report-day'] = () => {
   </div>
 
   ${card('Money in and out (cash)', dayMoves.length ? dataTable([
-    { h: 'What', f: r => chip(r.what, r.inn ? 'in' : 'out') }, { h: 'Who / what for', f: r => esc(r.who) },
+    { h: 'What', f: r => chipMove(r) }, { h: 'Who / what for', f: r => esc(r.who) },
     { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${K0(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${K0(r.out)}</span>` : '' }
   ], dayMoves, ['Total', '', `<span class="c-in">+ ${K0(sum(dayMoves, r => r.inn))}</span>`, `<span class="c-out">− ${K0(sum(dayMoves, r => r.out))}</span>`]) : none('No cash came in or went out.'), '#cash')}
 
@@ -1063,7 +1098,7 @@ function renderMilkStock() {
     ${kpiLink('#milk-machines', 'Back from machines', '+ ' + G(back), 'Put back on the stock', 'c-in')}
   </div>`;
   document.getElementById('milkMoves').innerHTML = dataTable([
-    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => chip(r.what, r.inn ? 'in' : 'out') }, { h: 'From / machine', f: r => esc(r.who) },
+    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => chipMove(r) }, { h: 'From / machine', f: r => esc(r.who) },
     { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${G(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${G(r.out)}</span>` : '' },
     { h: 'Stock after', num: 1, f: r => `<b>${G(r.bal)}</b>` }
   ], [...st.moves].reverse());
@@ -1146,7 +1181,7 @@ V.customer = () => {
 
 V.stock = () => {
   const st = stockMoves();
-  const inn = sum(st.moves, m => m.inn), out = sum(st.moves, m => m.out);
+  const inn = sum(st.moves.filter(m => !m.count), m => m.inn), out = sum(st.moves.filter(m => !m.count), m => m.out);
   return head('Minerals in stock', 'Comes automatically from "Minerals brought in" (stock goes up) and the "Sales sheet" (stock goes down). Nothing to type here.', saveReportBtn()) + `
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Available now</span><span class="value">${G(st.now)}</span><span class="note">Worth about ${K0(st.now * num(S.settings.sellPrice))} at today's selling price</span></div>
@@ -1155,7 +1190,7 @@ V.stock = () => {
     ${kpiLink('#start', 'Starting stock', G(num(S.start.minerals)), 'Change on Starting point')}
   </div>
   <div class="card"><h2>Every movement</h2>${dataTable([
-    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => chip(r.what, r.inn ? 'in' : 'out') }, { h: 'Customer / buyer', f: r => esc(r.who) },
+    { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => chipMove(r) }, { h: 'Customer / buyer', f: r => esc(r.who) },
     { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${G(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${G(r.out)}</span>` : '' },
     { h: 'Stock after', num: 1, f: r => `<b>${G(r.bal)}</b>` }
   ], [...st.moves].reverse())}</div>`;
