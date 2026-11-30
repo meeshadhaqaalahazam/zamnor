@@ -210,6 +210,18 @@ table.sheet { border-collapse: collapse; width: max-content; min-width: 100%; fo
 table.data input.cell { width: 110px; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 6px 8px; text-align: right; font-family: var(--f-mono); }
 table.data input.cell:focus { outline: 2px solid var(--accent); border-color: transparent; }
 table.data input.cell:disabled { opacity: .7; }
+.line.clickable { cursor: pointer; border-radius: 6px; margin: -3px -6px; padding: 3px 6px; }
+.line.clickable:hover, .line.clickable:focus-visible { background: var(--surface-2); outline: none; }
+.line .more { color: var(--accent); font-weight: 700; }
+a.cust-link { color: inherit; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+a.cust-link:hover { color: var(--accent); }
+details.det > summary { cursor: pointer; display: flex; gap: 12px; align-items: baseline; font-family: var(--f-display); font-weight: 600; font-size: 15px; list-style: none; }
+details.det > summary::-webkit-details-marker { display: none; }
+details.det > summary::before { content: '›'; color: var(--accent); font-weight: 700; transition: transform .15s; display: inline-block; }
+details.det[open] > summary::before { transform: rotate(90deg); }
+details.det > summary .v { margin-left: auto; font-family: var(--f-mono); font-size: 14px; }
+details.det > summary .note { font-family: var(--f-body); font-weight: 400; }
+@media print { details.det > div { display: block !important; } }
 .section-title { font-family: var(--f-display); font-size: 16px; font-weight: 600; margin: 8px 0 -6px; }
 @media print { .side, .topbar, .tabs, .daybar .btn, .no-print { display: none !important; } .content { padding: 0; } .card { break-inside: avoid; } }
 #login { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); }
@@ -255,7 +267,7 @@ const CLOUD = !!(SUPABASE_URL && SUPABASE_KEY);
 const sb = CLOUD && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 let me = null, people = {};
 const isOwner = () => !CLOUD || (me && me.role === 'owner');
-const STAFF_SHEETS = new Set(['sales', 'expenses', 'intake', 'advances', 'milkBought', 'machineMilk']);
+const STAFF_SHEETS = new Set(['sales', 'expenses', 'intake', 'advances', 'milkBought', 'machineMilk', 'reports']);
 const canAdd = key => isOwner() || STAFF_SHEETS.has(key);
 const canEdit = (key, row) => isOwner() || (STAFF_SHEETS.has(key) && me && row._by === me.id);
 const personName = id => { const p = people[id]; return p ? (p.name || String(p.email || '').split('@')[0]) : ''; };
@@ -282,7 +294,7 @@ const NAV = [
   { label: 'Money out', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Salaries']] },
   { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
-  { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock']] },
+  { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock'], ['saved', 'Saved reports']] },
   { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
 ];
 
@@ -298,7 +310,8 @@ const EXAMPLE = {
   expenses: [],
   milkBought: [],
   machineMilk: [],
-  salaries: []
+  salaries: [],
+  reports: []
 };
 
 const STORE_KEY = 'somzam-live';
@@ -531,7 +544,7 @@ const SHEETS = {
 };
 const LETTERS = 'ABCDEFGHIJKLMNOP';
 // Every list stored online (machineMilk has its own day form, not a sheet).
-const DATA_KEYS = () => [...Object.keys(SHEETS), 'machineMilk'];
+const DATA_KEYS = () => [...Object.keys(SHEETS), 'machineMilk', 'reports'];
 
 function fmtCell(f, v) {
   if (v === undefined || v === null) return '';
@@ -683,7 +696,7 @@ V.dashboard = () => {
   const wk = weeks.map(ws => { const x = money(d => d && monday(d) === ws, false); return { label: dshort(ws), inn: x.sales, out: x.out }; });
 
   return head('Overview', 'What we have now, and what came in and went out this month. Click a block to see the details.',
-    `<label class="note" for="monthSel">Month</label><select class="btn" id="monthSel">${months.map(x => `<option value="${x}"${x === selMonth ? ' selected' : ''}>${monthName(x)}</option>`).join('')}</select>`) + `
+    `<label class="note" for="monthSel">Month</label><select class="btn" id="monthSel">${months.map(x => `<option value="${x}"${x === selMonth ? ' selected' : ''}>${monthName(x)}</option>`).join('')}</select>${saveReportBtn()}`) + `
   <h2 style="margin:0 0 10px;font-size:15px">Right now</h2>
   ${nowKpis()}
   <h2 style="margin:22px 0 10px;font-size:15px">${monthName(selMonth)}</h2>
@@ -729,7 +742,7 @@ function renderStartNow() { const el = document.getElementById('startNow'); if (
 V.cash = () => {
   const c = cashMoves();
   const inn = sum(c.moves, m => m.inn), out = sum(c.moves, m => m.out);
-  return head('Cash book', 'Cash in hand. It starts from the cash on the Starting point and changes with every paid sale, payment to customers, advance, expense, milk purchase and paid salary. Nothing to type here.') + `
+  return head('Cash book', 'Cash in hand. It starts from the cash on the Starting point and changes with every paid sale, payment to customers, advance, expense, milk purchase and paid salary. Nothing to type here.', saveReportBtn()) + `
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Cash in hand now</span><span class="value ${c.now < 0 ? 'c-out' : ''}">${K0(c.now)}</span><span class="note">Count the cash to check</span></div>
     <div class="card kpi"><span class="label">Cash in</span><span class="value c-in">+ ${K0(inn)}</span><span class="note">Sales marked "Paid"</span></div>
@@ -744,6 +757,37 @@ V.cash = () => {
 };
 
 V.sales = () => head('Sales sheet', 'Every sale of minerals. Minerals sold here are taken off the stock automatically. Sales marked "Paid" are added to the cash.') + sheetBlock('sales', 'Add sale');
+
+// ---- Detail tables used by the reports (every single entry behind a number) ----
+const custLink = n => String(n || '').trim() ? `<a href="#customer" class="cust-link" data-cust="${esc(String(n).trim())}">${esc(String(n).trim())}</a>` : '?';
+const noneP = t => `<p class="note" style="margin:0">${t}</p>`;
+const tblIntake = (xs, withDate) => xs.length ? dataTable([
+  ...(withDate ? [{ h: 'Date', f: x => dshort(x.r.date) }] : []),
+  { h: 'Customer', f: x => `<b>${custLink(x.r.customer)}</b>` }, { h: 'Minerals', num: 1, f: x => G(num(x.r.grams)) }, { h: 'Value', num: 1, f: x => K0(x.d.value || 0) },
+  { h: 'Advance off', num: 1, f: x => K0(x.d.adv || 0) }, { h: 'Transport', num: 1, f: x => K0(num(x.r.transport)) }, { h: 'Machine cost', num: 1, f: x => K0(num(x.r.mc)) },
+  { h: 'Private', num: 1, f: x => K0(num(x.r.priv)) }, { h: 'Paid to customer', num: 1, f: x => (x.d.pay || 0) < 0 ? chip('Still owes ' + K0(-x.d.pay), 'out') : `<b>${K0(x.d.pay || 0)}</b>` }
+], xs, [...(withDate ? [''] : []), 'Total', G(sum(xs, x => num(x.r.grams))), K0(sum(xs, x => x.d.value || 0)), K0(sum(xs, x => x.d.adv || 0)), K0(sum(xs, x => num(x.r.transport))), K0(sum(xs, x => num(x.r.mc))), K0(sum(xs, x => num(x.r.priv))), K0(sum(xs, x => Math.max(0, x.d.pay || 0)))]) : noneP('No customer brought minerals.');
+const tblAdvances = (rs, withDate) => rs.length ? dataTable([
+  ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
+  { h: 'Customer', f: r => `<b>${custLink(r.customer)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Advance', num: 1, f: r => K0(num(r.amount)) }
+], rs, [...(withDate ? [''] : []), 'Total', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No advances given.');
+const tblSales = (rs, withDate) => rs.length ? dataTable([
+  ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
+  { h: 'Sold to', f: r => `<b>${esc(r.buyer)}</b>` }, { h: 'Minerals', num: 1, f: r => G(num(r.grams)) }, { h: 'Price per g', num: 1, f: r => K(num(r.price)) }, { h: 'Total', num: 1, f: r => K0(num(r.grams) * num(r.price)) },
+  { h: 'Paid?', f: r => chip(r.status || '', r.status === 'Paid' ? 'in' : 'warn') }
+], rs, [...(withDate ? [''] : []), 'Total', G(sum(rs, r => num(r.grams))), '', K0(sum(rs, r => num(r.grams) * num(r.price))), '']) : noneP('No sales.');
+const tblExpenses = (rs, withDate) => rs.length ? dataTable([
+  ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
+  { h: 'Category', f: r => esc(r.category) }, { h: 'What for', f: r => esc(r.desc) }, { h: 'Paid by', f: r => esc(r.by) }, { h: 'Amount', num: 1, f: r => K0(num(r.amount)) }
+], rs, [...(withDate ? [''] : []), 'Total', '', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No expenses.');
+const tblMilkBought = (rs, withDate) => rs.length ? dataTable([
+  ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
+  { h: 'Bought from', f: r => esc(r.from) }, { h: 'Milk', num: 1, f: r => G(num(r.grams)) }, { h: 'Paid', num: 1, f: r => K0(num(r.amount)) }
+], rs, [...(withDate ? [''] : []), 'Total', G(sum(rs, r => num(r.grams))), K0(sum(rs, r => num(r.amount)))]) : noneP('No milk bought.');
+const tblSalaries = rs => rs.length ? dataTable([{ h: 'Name', f: r => esc(r.name) }, { h: 'Job', f: r => esc(r.job) }, { h: 'Paid?', f: r => chip(r.status || '', r.status === 'Paid' ? 'in' : 'warn') }, { h: 'Salary', num: 1, f: r => K0(num(r.salary)) }],
+  rs, ['Total', '', '', K0(sum(rs, r => num(r.salary)))]) : noneP('No salaries.');
+const byDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''));
+const detBlock = (id, title, count, total, body) => `<details class="card det" id="det-${id}"><summary><span>${title}</span><span class="note">${count} ${count === 1 ? 'entry' : 'entries'}</span><b class="v">${total}</b></summary><div style="margin-top:12px">${body}</div></details>`;
 
 const selPeriod = { week: null, month: null };
 function periodReport(kind) {
@@ -775,8 +819,11 @@ function periodReport(kind) {
   const rows = keys.map(calc);
   if (!keys.includes(selPeriod[kind])) selPeriod[kind] = keys[keys.length - 1];
   const c = rows.find(r => r.k === selPeriod[kind]);
-  const line = (t, v, max, cls) => `<div class="line"><span>${t}</span><span class="v">${K0(v)}</span><div class="track"><div class="fill ${cls}" style="width:${max ? v / max * 100 : 0}%"></div></div></div>`;
-  const outL = [['Paid for minerals (incl. transport, private)', c.minerals], ['Advances given', c.advances], ['Daily expenses', c.expenses], ['Milk bought', c.milk]].concat(kind === 'month' ? [['Salaries', c.salaries]] : []);
+  const line = (t, v, max, cls, det) => `<div class="line${det ? ' clickable' : ''}"${det ? ` data-det="${det}" role="button" tabindex="0" title="Click to see every entry"` : ''}><span>${t}${det ? ' <span class="more">›</span>' : ''}</span><span class="v">${K0(v)}</span><div class="track"><div class="fill ${cls}" style="width:${max ? v / max * 100 : 0}%"></div></div></div>`;
+  const outL = [['Paid for minerals (incl. transport, private)', c.minerals, 'intake'], ['Advances given', c.advances, 'advances'], ['Daily expenses', c.expenses, 'expenses'], ['Milk bought', c.milk, 'milk']].concat(kind === 'month' ? [['Salaries', c.salaries, 'salaries']] : []);
+  const pIntake = S.intake.map((r, i) => ({ r, d: intakeD[i] || {} })).filter(x => c.inP(x.r.date)).sort((a, b) => byDate(a.r, b.r));
+  const pAdv = S.advances.filter(r => c.inP(r.date)).sort(byDate), pSales = S.sales.filter(r => c.inP(r.date)).sort(byDate);
+  const pExp = S.expenses.filter(r => c.inP(r.date)).sort(byDate), pMilk = S.milkBought.filter(r => c.inP(r.date)).sort(byDate);
   const maxOut = Math.max(1, ...outL.map(l => l[1]));
   // breakdowns for the chosen period
   const perCat = {}; S.expenses.filter(r => c.inP(r.date)).forEach(r => perCat[r.category || 'Other'] = (perCat[r.category || 'Other'] || 0) + num(r.amount));
@@ -795,11 +842,11 @@ function periodReport(kind) {
   <div class="grid g-2e">
     <div class="card big in"><div class="top"><span class="ic">${svg(I.in)}</span><span class="title">Money in</span></div>
       <div class="amount">${K0(c.sales)}</div>
-      <div class="lines">${line('Mineral sales, paid', c.paid, c.sales, 'in')}${line('Mineral sales, not paid yet', c.sales - c.paid, c.sales, '')}
+      <div class="lines">${line('Mineral sales, paid', c.paid, c.sales, 'in', 'sales')}${line('Mineral sales, not paid yet', c.sales - c.paid, c.sales, '', 'sales')}
       <div class="note">${c.count} sale${c.count === 1 ? '' : 's'} · ${G(c.soldG)} sold</div></div></div>
     <div class="card big out"><div class="top"><span class="ic">${svg(I.out)}</span><span class="title">Money out</span></div>
       <div class="amount">${K0(c.out)}</div>
-      <div class="lines">${outL.map(l => line(l[0], l[1], maxOut, 'out')).join('')}</div></div>
+      <div class="lines">${outL.map(l => line(l[0], l[1], maxOut, 'out', l[2])).join('')}</div></div>
   </div>
   <div class="result"><span>Result for ${c.label} (money in − money out)</span>${signedK(c.net)}</div>
   <div class="grid g-kpi">
@@ -818,8 +865,16 @@ function periodReport(kind) {
       <p class="note" style="margin:12px 0 0">Total ${K0(c.expenses)}</p>` : '<p class="note" style="margin:0">No expenses.</p>'}</div>
   </div>
   <div class="card"><h2>Minerals brought in per customer</h2>${custs.length ? dataTable([
-    { h: 'Customer', f: r => `<b>${esc(r.name)}</b>` }, { h: 'Minerals', num: 1, f: r => G(r.g) }, { h: 'Value', num: 1, f: r => K0(r.value) }, { h: 'Paid to customer', num: 1, f: r => K0(r.pay) }
-  ], custs, ['Total', G(sum(custs, r => r.g)), K0(sum(custs, r => r.value)), K0(sum(custs, r => r.pay))]) : '<p class="note" style="margin:0">No minerals brought in.</p>'}</div>
+    { h: 'Customer', f: r => `<b>${custLink(r.name)}</b>` }, { h: 'Minerals', num: 1, f: r => G(r.g) }, { h: 'Value', num: 1, f: r => K0(r.value) }, { h: 'Paid to customer', num: 1, f: r => K0(r.pay) }
+  ], custs, ['Total', G(sum(custs, r => r.g)), K0(sum(custs, r => r.value)), K0(sum(custs, r => r.pay))]) : '<p class="note" style="margin:0">No minerals brought in.</p>'}
+    <p class="note" style="margin:10px 0 0">Click a customer name to see everything for that customer.</p></div>
+  <div class="section-title">Every entry in ${esc(c.label)} <span class="note" style="font-family:var(--f-body);font-weight:400">· click a line to open it</span></div>
+  ${detBlock('intake', 'Minerals brought in by customers', pIntake.length, K0(sum(pIntake, x => Math.max(0, x.d.pay || 0))) + ' paid', tblIntake(pIntake, true))}
+  ${detBlock('advances', 'Advances given', pAdv.length, K0(c.advances), tblAdvances(pAdv, true))}
+  ${detBlock('sales', 'Sales', pSales.length, K0(c.sales), tblSales(pSales, true))}
+  ${detBlock('expenses', 'Daily expenses', pExp.length, K0(c.expenses), tblExpenses(pExp, true))}
+  ${detBlock('milk', 'Milk bought', pMilk.length, K0(c.milk), tblMilkBought(pMilk, true))}
+  ${kind === 'month' && isOwner() ? detBlock('salaries', 'Salaries', S.salaries.length, K0(c.salaries), tblSalaries(S.salaries)) : ''}
   <div class="card chart"><h2>All ${kind === 'week' ? 'weeks' : 'months'}</h2>${barChart((kind === 'week' ? rows.slice(-10) : rows).map(r => ({ label: r.short, inn: r.sales, out: r.out })), [{ k: 'inn', label: 'Money in', color: 'var(--in)' }, { k: 'out', label: kind === 'week' ? 'Money out (without salaries)' : 'Money out', color: 'var(--out)' }])}</div>
   <div class="card">${dataTable([
     { h: kind === 'week' ? 'Week' : 'Month', f: r => r.k === c.k ? `<b>${r.label}</b>` : r.label },
@@ -830,8 +885,8 @@ function periodReport(kind) {
   ], [...rows].reverse(), ['Total', G(sum(rows, r => r.inG)), G(sum(rows, r => r.soldG)), K0(sum(rows, r => r.sales)), K0(sum(rows, r => r.out)), signedK(sum(rows, r => r.net)), G(sum(rows, r => r.milkUsed)), lostText(sum(rows, r => r.milkLost)), ''])}
   ${kind === 'week' ? '<p class="note" style="margin:10px 0 0">Salaries are paid monthly, so they are in the monthly report only. Cash at end does include salaries marked "Paid".</p>' : ''}</div>`;
 }
-V['report-week'] = () => head('Weekly report', 'Monday to Sunday. Everything entered during the week, added up automatically.') + periodReport('week');
-V['report-month'] = () => head('Monthly report', 'Everything entered during the month, added up automatically, including salaries.') + periodReport('month');
+V['report-week'] = () => head('Weekly report', 'Monday to Sunday. Everything entered during the week, added up automatically.', saveReportBtn()) + periodReport('week');
+V['report-month'] = () => head('Monthly report', 'Everything entered during the month, added up automatically, including salaries.', saveReportBtn()) + periodReport('month');
 
 // ---- Daily report: everything that happened on one day, on one page ----
 let repDay = null;
@@ -865,7 +920,7 @@ V['report-day'] = () => {
   });
 
   return head('Daily report', 'Everything that happened on one day: money in and out, customers, sales, expenses and milk. Nothing to type here.',
-    `<button class="btn no-print" onclick="window.print()">Print</button>`) + `
+    `<button class="btn no-print" onclick="window.print()">Print</button>${saveReportBtn()}`) + `
   <div class="card">${dayBar('report', D)}</div>
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Money in</span><span class="value c-in">${K0(m.sales)}</span><span class="note">${sales.length} sale${sales.length === 1 ? '' : 's'} · ${G(sum(sales, r => num(r.grams)))} sold</span></div>
@@ -886,14 +941,8 @@ V['report-day'] = () => {
   ], dayMoves, ['Total', '', `<span class="c-in">+ ${K0(sum(dayMoves, r => r.inn))}</span>`, `<span class="c-out">− ${K0(sum(dayMoves, r => r.out))}</span>`]) : none('No cash came in or went out.'), '#cash')}
 
   <div class="section-title">Customers</div>
-  ${card('Minerals brought in', intake.length ? dataTable([
-    { h: 'Customer', f: x => `<b>${esc(x.r.customer)}</b>` }, { h: 'Minerals', num: 1, f: x => G(num(x.r.grams)) }, { h: 'Value', num: 1, f: x => K0(x.d.value || 0) },
-    { h: 'Advance off', num: 1, f: x => K0(x.d.adv || 0) }, { h: 'Transport', num: 1, f: x => K0(num(x.r.transport)) }, { h: 'Machine cost', num: 1, f: x => K0(num(x.r.mc)) },
-    { h: 'Private', num: 1, f: x => K0(num(x.r.priv)) }, { h: 'Paid to customer', num: 1, f: x => (x.d.pay || 0) < 0 ? chip('Still owes ' + K0(-x.d.pay), 'out') : `<b>${K0(x.d.pay || 0)}</b>` }
-  ], intake, ['Total', G(sum(intake, x => num(x.r.grams))), K0(sum(intake, x => x.d.value || 0)), K0(sum(intake, x => x.d.adv || 0)), K0(sum(intake, x => num(x.r.transport))), K0(sum(intake, x => num(x.r.mc))), K0(sum(intake, x => num(x.r.priv))), K0(sum(intake, x => Math.max(0, x.d.pay || 0)))]) : none('No customer brought minerals.'), '#intake')}
-  ${card('Advances given', advances.length ? dataTable([
-    { h: 'Customer', f: r => `<b>${esc(r.customer)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Advance', num: 1, f: r => K0(num(r.amount)) }
-  ], advances, ['Total', '', K0(sum(advances, r => num(r.amount)))]) : none('No advances given.'), '#advances')}
+  ${card('Minerals brought in', tblIntake(intake), '#intake')}
+  ${card('Advances given', tblAdvances(advances), '#advances')}
 
   <div class="section-title">Sales and expenses</div>
   <div class="grid g-2e">
@@ -997,7 +1046,7 @@ V['milk-bought'] = () => head('Milk bought', 'Every time you buy milk. The milk 
 
 V.milk = () => {
   const f = `<div class="field" style="max-width:320px"><label for="st-milk">Milk in stock at the start (g)</label><input${isOwner() ? '' : ' disabled'} id="st-milk" data-start="milk" inputmode="decimal" value="${esc(S.start.milk)}"><small>Counted on ${dshort(S.start.date) || 'the start date'} (same as Setup → Starting point)</small></div>`;
-  return head('Milk: starting point and stock', 'The stock starts here, goes up when you buy milk or milk comes back from a machine, and goes down when milk goes into a machine.') + `
+  return head('Milk: starting point and stock', 'The stock starts here, goes up when you buy milk or milk comes back from a machine, and goes down when milk goes into a machine.', saveReportBtn()) + `
   <div class="card" style="max-width:760px"><h2>Starting point</h2>${f}${isOwner() ? saveBar() : ''}</div>
   <div id="milkStock"></div>
   <div class="card"><h2>Every movement</h2><div id="milkMoves"></div></div>`;
@@ -1039,18 +1088,66 @@ V.balances = () => {
     paid: sum(S.intake.map((r, i) => ({ r, d: rows[i] })).filter(x => norm(x.r.customer) === k), x => Math.max(0, x.d ? x.d.pay : 0)),
     owe: bal[k] || 0
   })).sort((a, b) => b.owe - a.owe);
-  return head('Customer balances', 'Per customer: advances (including from before the start), minerals brought, money paid and what they still owe. Calculated automatically.') +
+  return head('Customer balances', 'Per customer: advances (including from before the start), minerals brought, money paid and what they still owe. Calculated automatically.', saveReportBtn()) +
     `<div class="card">${dataTable([
-      { h: 'Customer', f: r => `<b>${esc(r.name)}</b>` }, { h: 'Advances given', num: 1, f: r => K0(r.adv) }, { h: 'Minerals brought', num: 1, f: r => G(r.grams) },
+      { h: 'Customer', f: r => `<b>${custLink(r.name)}</b>` }, { h: 'Advances given', num: 1, f: r => K0(r.adv) }, { h: 'Minerals brought', num: 1, f: r => G(r.grams) },
       { h: 'Paid for minerals', num: 1, f: r => K0(r.paid) }, { h: 'Still owes us', num: 1, f: r => r.owe > 0 ? chip(K0(r.owe), 'out') : chip('Nothing', 'in') }
     ], list, ['Total', K0(sum(list, r => r.adv)), G(sum(list, r => r.grams)), K0(sum(list, r => r.paid)), K0(sum(list, r => r.owe))])}</div>
     <div class="card"><h2>Balances from before the start</h2><p class="note" style="margin:0 0 10px">Customers who already owed an advance before you started with SomZam. They are added to the list above.</p>${sheetBlock('startAdv', 'Add customer')}</div>`;
 };
 
+// ---- One customer: everything they brought, every advance, and the balance after each step ----
+let selCust = '', custFrom = '', custTo = '';
+function customerNames() {
+  const names = {};
+  [...S.startAdv, ...S.advances, ...S.intake].forEach(r => { const n = String(r.customer || '').trim(); if (n) names[norm(n)] = n; });
+  return Object.values(names).sort((a, b) => a.localeCompare(b));
+}
+V.customer = () => {
+  const names = customerNames();
+  if (!selCust || !names.some(n => norm(n) === norm(selCust))) selCust = names[0] || '';
+  const k = norm(selCust), intakeD = deriveIntake().rows;
+  const ev = [];
+  S.startAdv.forEach(a => { if (norm(a.customer) === k) ev.push({ date: '', kind: 0, what: 'Owed before the start', note: a.note, adv: num(a.amount) }); });
+  S.advances.forEach(a => { if (norm(a.customer) === k) ev.push({ date: a.date || '', kind: 0, what: 'Advance given', note: a.note, adv: num(a.amount) }); });
+  S.intake.forEach((r, i) => { if (norm(r.customer) === k) ev.push({ date: r.date || '', kind: 1, what: 'Brought minerals', r, d: intakeD[i] || {} }); });
+  ev.sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind);
+  let bal = 0;
+  ev.forEach(e => { if (e.kind === 0) bal += e.adv; else bal = (e.d.pay || 0) < 0 ? -e.d.pay : 0; e.bal = bal; });
+  const inRange = e => (!custFrom || (e.date && e.date >= custFrom)) && (!custTo || (e.date && e.date <= custTo)) || (!custFrom && !e.date);
+  const list = ev.filter(inRange);
+  const ins = list.filter(e => e.kind === 1), advs = list.filter(e => e.kind === 0);
+  const opts = names.map(n => `<option${norm(n) === k ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  return head(esc(selCust || 'Customer'), 'Everything for this customer: minerals brought in, advances, what was taken off, what was paid, and what they still owe after each step.', saveReportBtn()) +
+  (names.length ? `<div class="card no-print"><div class="daybar">
+    <label class="note" for="custSel">Customer</label><select class="btn" id="custSel">${opts}</select>
+    <label class="note" for="custFrom" style="margin-left:10px">From</label><input type="date" id="custFrom" value="${custFrom}">
+    <label class="note" for="custTo">To</label><input type="date" id="custTo" value="${custTo}">
+    ${custFrom || custTo ? '<button class="btn" data-cust-all>Show all dates</button>' : ''}</div></div>
+  <p class="note" style="margin:-8px 0 0"><b>${custFrom || custTo ? `From ${custFrom ? dshort(custFrom) : 'the start'} to ${custTo ? dshort(custTo) : 'today'}` : 'All dates'}</b></p>
+  <div class="grid g-kpi">
+    <div class="card kpi"><span class="label">Minerals brought</span><span class="value">${G(sum(ins, e => num(e.r.grams)))}</span><span class="note">${ins.length} time${ins.length === 1 ? '' : 's'} · worth ${K0(sum(ins, e => e.d.value || 0))}</span></div>
+    <div class="card kpi"><span class="label">Advances given</span><span class="value">${K0(sum(advs, e => e.adv))}</span><span class="note">${advs.length} advance${advs.length === 1 ? '' : 's'}</span></div>
+    <div class="card kpi"><span class="label">Paid to customer</span><span class="value">${K0(sum(ins, e => Math.max(0, e.d.pay || 0)))}</span><span class="note">After advance, transport, machine cost, private</span></div>
+    <div class="card kpi"><span class="label">Still owes us now</span><span class="value ${bal > 0 ? 'c-out' : 'c-in'}">${K0(bal)}</span><span class="note">${bal > 0 ? 'Taken off next time they bring minerals' : 'Nothing open'}</span></div>
+  </div>
+  <div class="card"><h2>Step by step</h2>${list.length ? dataTable([
+    { h: 'Date', f: e => e.date ? dshort(e.date) : '—' }, { h: 'What', f: e => chip(e.what, e.kind ? 'in' : 'out') },
+    { h: 'Minerals', num: 1, f: e => e.kind ? G(num(e.r.grams)) : '' }, { h: 'Value', num: 1, f: e => e.kind ? K0(e.d.value || 0) : '' },
+    { h: 'Advance', num: 1, f: e => e.kind ? (e.d.adv ? '− ' + K0(e.d.adv) : '') : '+ ' + K0(e.adv) },
+    { h: 'Transport', num: 1, f: e => e.kind && num(e.r.transport) ? '− ' + K0(num(e.r.transport)) : '' },
+    { h: 'Machine cost', num: 1, f: e => e.kind && num(e.r.mc) ? '− ' + K0(num(e.r.mc)) : '' },
+    { h: 'Private', num: 1, f: e => e.kind && num(e.r.priv) ? '− ' + K0(num(e.r.priv)) : '' },
+    { h: 'Paid to customer', num: 1, f: e => e.kind ? ((e.d.pay || 0) < 0 ? '0' : `<b>${K0(e.d.pay || 0)}</b>`) : '' },
+    { h: 'Still owes after', num: 1, f: e => e.bal > 0 ? `<span class="c-out">${K0(e.bal)}</span>` : '0' },
+    { h: 'Note', f: e => esc(e.kind ? '' : e.note) }
+  ], list) : noneP('Nothing in these dates.')}</div>` : `<div class="card">${noneP('No customers yet.')}</div>`);
+};
+
 V.stock = () => {
   const st = stockMoves();
   const inn = sum(st.moves, m => m.inn), out = sum(st.moves, m => m.out);
-  return head('Minerals in stock', 'Comes automatically from "Minerals brought in" (stock goes up) and the "Sales sheet" (stock goes down). Nothing to type here.') + `
+  return head('Minerals in stock', 'Comes automatically from "Minerals brought in" (stock goes up) and the "Sales sheet" (stock goes down). Nothing to type here.', saveReportBtn()) + `
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Available now</span><span class="value">${G(st.now)}</span><span class="note">Worth about ${K0(st.now * num(S.settings.sellPrice))} at today's selling price</span></div>
     <div class="card kpi"><span class="label">Brought in by customers</span><span class="value c-in">+ ${G(inn)}</span></div>
@@ -1062,6 +1159,73 @@ V.stock = () => {
     { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${G(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${G(r.out)}</span>` : '' },
     { h: 'Stock after', num: 1, f: r => `<b>${G(r.bal)}</b>` }
   ], [...st.moves].reverse())}</div>`;
+};
+
+// ---- Saved reports: a copy of a report page as it looked when someone pressed "Save this report" ----
+const saveReportBtn = () => canAdd('reports') ? `<button class="btn save no-print" data-save-report>Save this report</button>` : '';
+const reportId = r => r._id || r.rid;
+function snapshotView() {
+  const view = document.getElementById('view').cloneNode(true);
+  const period = (() => {
+    const sel = document.querySelector('#view #periodSel, #view #monthSel');
+    if (sel && sel.selectedIndex >= 0) return sel.options[sel.selectedIndex].text;
+    const di = document.querySelector('#view [data-dayinp]');
+    if (di && di.value) return dlong(di.value);
+    return 'Situation on ' + dlong(todayStr());
+  })();
+  view.querySelectorAll('.tabs, .no-print, .save-row, .sheet-tools, .daybar, button, script, style, label[for="monthSel"], label[for="periodSel"]').forEach(e => e.remove());
+  view.querySelectorAll('input').forEach(i => { const sp = document.createElement('span'); sp.textContent = i.value; i.replaceWith(sp); });
+  view.querySelectorAll('select').forEach(sel => { const b = document.createElement('b'); b.textContent = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : ''; sel.replaceWith(b); });
+  view.querySelectorAll('a').forEach(a => { const sp = document.createElement(a.classList.contains('card') ? 'div' : 'span'); sp.className = a.className; sp.innerHTML = a.innerHTML; a.replaceWith(sp); });
+  view.querySelectorAll('.card:empty, .daybar').forEach(e => e.remove());
+  const h1 = view.querySelector('.page-head h1');
+  if (h1) { const pe = document.createElement('p'); pe.innerHTML = '<b></b>'; pe.firstChild.textContent = period + ' · saved ' + dtime(new Date().toISOString()); h1.after(pe); }
+  return { title: h1 ? h1.textContent : label[shownId][1], period, html: view.innerHTML };
+}
+async function saveReport() {
+  if (!canAdd('reports')) return;
+  const snap = snapshotView();
+  const withSalaries = isOwner() && S.salaries.length > 0 && ['dashboard', 'report-month', 'report-day', 'cash'].includes(shownId);
+  const row = newRow('reports', { rid: uuid(), kind: shownId, title: snap.title, period: snap.period, savedAt: new Date().toISOString(), private: withSalaries, html: snap.html });
+  S.reports.push(row);
+  if (CLOUD) { pending.set(row._id, { key: 'reports', row }); await flush(); if (pending.has(row._id)) { toast('Report not saved yet · check the internet'); return; } }
+  else persist();
+  updateSaveUi();
+  toast('Report saved · find it under Reports → Saved reports');
+}
+// Saved copies come from the database, so they are cleaned before they are shown: only plain layout tags, no links or scripts.
+function cleanHtml(html) {
+  const doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
+  const okTag = new Set(['div', 'span', 'b', 'i', 'p', 'h1', 'h2', 'small', 'strong', 'br', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'svg', 'rect', 'line', 'text', 'title', 'path', 'circle', 'g', 'ol', 'ul', 'li', 'details', 'summary']);
+  const okAttr = new Set(['class', 'style', 'viewbox', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'd', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'font-size', 'text-anchor', 'role', 'aria-label', 'colspan', 'open']);
+  const walk = el => [...el.children].forEach(c => {
+    if (!okTag.has(c.tagName.toLowerCase())) { c.replaceWith(doc.createTextNode(c.textContent)); return; }
+    [...c.attributes].forEach(a => { const n = a.name.toLowerCase(); if (!okAttr.has(n) || /url\s*\(|javascript:|expression/i.test(a.value)) c.removeAttribute(a.name); });
+    walk(c);
+  });
+  const root = doc.body.firstChild; walk(root); return root.innerHTML;
+}
+const dtime = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+let savedOpen = null, savedKind = '';
+V.saved = () => {
+  const open = savedOpen && S.reports.find(r => reportId(r) === savedOpen);
+  if (open) {
+    return `<div class="page-head no-print"><div><p>Saved report${CLOUD && open._by ? ' · saved by <b>' + esc(personName(open._by)) + '</b>' : ''}</p></div>
+      <div class="actions"><button class="btn" data-saved-back>← All saved reports</button><button class="btn" onclick="window.print()">Print</button>
+      ${canEdit('reports', open) ? `<button class="btn" data-saved-del="${esc(reportId(open))}">Delete</button>` : ''}</div></div>
+      <div class="callout no-print">This is a copy of the report as it was on ${esc(dtime(open.savedAt))}. Changes made after that are not in it. For today's numbers, open the report itself.</div>
+      <div class="saved-copy" style="display:flex;flex-direction:column;gap:18px">${cleanHtml(open.html || '')}</div>`;
+  }
+  savedOpen = null;
+  const kinds = [...new Set(S.reports.map(r => r.title))].sort();
+  const list = S.reports.filter(r => !savedKind || r.title === savedKind).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+  return head('Saved reports', 'Every report someone saved with "Save this report". Open one to see it exactly as it was on that day, or print it.',
+    kinds.length ? `<label class="note" for="savedKind">Show</label><select class="btn" id="savedKind"><option value="">All reports</option>${kinds.map(k => `<option${k === savedKind ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select>` : '') +
+    `<div class="card">${list.length ? dataTable([
+      { h: 'Saved on', f: r => esc(dtime(r.savedAt)) }, { h: 'Report', f: r => `<b>${esc(r.title)}</b>` }, { h: 'Day / week / month', f: r => esc(r.period) },
+      ...(CLOUD ? [{ h: 'Saved by', f: r => esc(personName(r._by)) }] : []),
+      { h: '', f: r => `<button class="btn" style="padding:4px 12px" data-saved-open="${esc(reportId(r))}">Open</button>` }
+    ], list) : '<p class="note" style="margin:0">No saved reports yet. Open a report (for example Reports → Daily) and press "Save this report".</p>'}</div>`;
 };
 
 V.prices = () => {
@@ -1338,6 +1502,7 @@ function boot() {
 // ================= Router =================
 const label = {};
 NAV.forEach(n => n.pages.forEach(([id, t]) => label[id] = [n.pages.length > 1 ? n.label : null, t, n]));
+label.customer = ['Customers', 'Customer', NAV.find(n => n.label === 'Customers')];
 const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : id === 'salaries' ? isOwner() : true;
 function renderNav(active) {
   const cur = label[active] && label[active][2];
@@ -1356,6 +1521,7 @@ function currentId() { const h = location.hash.slice(1); return V[h] && label[h]
 let shownId = null;
 function route(keepScroll) {
   const id = currentId();
+  if (id !== 'saved') savedOpen = null;
   shownId = id;
   renderNav(id);
   const [grp, name] = label[id];
@@ -1412,6 +1578,9 @@ function onCellChange(e) {
     r[t.dataset.mk] = v;
     saveRow('machineMilk', r); updateMilkDay(); return;
   }
+  if (t.id === 'savedKind') { savedKind = t.value; route(); return; }
+  if (t.id === 'custSel') { selCust = t.value; route(true); return; }
+  if ((t.id === 'custFrom' || t.id === 'custTo') && e.type === 'change') { if (t.id === 'custFrom') custFrom = t.value; else custTo = t.value; route(true); return; }
   if (t.id === 'monthSel') { selMonth = t.value; route(); }
   if (t.id === 'periodSel') { selPeriod[t.dataset.kind] = t.value; route(); }
 }
@@ -1432,6 +1601,7 @@ document.addEventListener('change', e => {
 document.addEventListener('focusout', e => { if (e.target.closest('table.sheet')) renderLists(); });
 
 document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.det) { e.preventDefault(); e.target.click(); return; }
   const t = e.target, table = t.closest && t.closest('table.sheet');
   if (!table || t.dataset.k === undefined) return;
   const isSelect = t.tagName === 'SELECT';
@@ -1453,6 +1623,21 @@ document.addEventListener('click', e => {
   const add = e.target.closest('[data-add]');
   if (add) { addRow(add.dataset.add); return; }
   if (e.target.closest('[data-save]')) { saveAll().then(() => route(true)); return; }
+  if (e.target.closest('[data-save-report]')) { saveReport(); return; }
+  const cl = e.target.closest('[data-cust]');
+  if (cl) { e.preventDefault(); selCust = cl.dataset.cust; custFrom = custTo = ''; if (location.hash === '#customer') route(); else location.hash = 'customer'; return; }
+  if (e.target.closest('[data-cust-all]')) { custFrom = custTo = ''; route(true); return; }
+  const dl = e.target.closest('[data-det]');
+  if (dl) { const d = document.getElementById('det-' + dl.dataset.det); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
+  const so = e.target.closest('[data-saved-open]');
+  if (so) { savedOpen = so.dataset.savedOpen; route(); return; }
+  if (e.target.closest('[data-saved-back]')) { savedOpen = null; route(); return; }
+  const sd = e.target.closest('[data-saved-del]');
+  if (sd) {
+    const i = S.reports.findIndex(r => reportId(r) === sd.dataset.savedDel), row = S.reports[i];
+    if (!row || !canEdit('reports', row) || !confirm('Delete this saved report? The numbers in the app stay, only this copy is deleted.')) return;
+    S.reports.splice(i, 1); removeRow('reports', row); savedOpen = null; route(); toast('Saved report deleted'); return;
+  }
   const day = e.target.closest('[data-day]');
   if (day) {
     const kind = day.dataset.day, cur = kind === 'milk' ? milkDay : repDay;
