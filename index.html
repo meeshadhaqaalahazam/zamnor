@@ -191,6 +191,27 @@ table.sheet { border-collapse: collapse; width: max-content; min-width: 100%; fo
 .field input:disabled { opacity: .7; cursor: not-allowed; }
 .sheet td.by { font-size: 12px; color: var(--muted); white-space: nowrap; }
 [hidden] { display: none !important; }
+/* Tabs inside a page */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: -4px; }
+.tabs a { padding: 9px 14px; text-decoration: none; color: var(--muted); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { color: var(--fg); }
+.tabs a.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+/* Save buttons */
+.save-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.btn.save { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; padding: 10px 22px; font-size: 15px; }
+.btn.save:disabled { background: var(--surface-2); border-color: var(--line); color: var(--muted); cursor: default; }
+.btn.save.small { padding: 5px 12px; font-size: 12.5px; }
+.save-state { font-size: 13px; color: var(--muted); }
+.save-state.dirty { color: var(--warn); font-weight: 600; }
+.test-pill.dirty { background: var(--warn-soft); color: var(--warn); }
+/* Milk day form */
+.daybar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.daybar input[type=date] { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
+table.data input.cell { width: 110px; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 6px 8px; text-align: right; font-family: var(--f-mono); }
+table.data input.cell:focus { outline: 2px solid var(--accent); border-color: transparent; }
+table.data input.cell:disabled { opacity: .7; }
+.section-title { font-family: var(--f-display); font-size: 16px; font-weight: 600; margin: 8px 0 -6px; }
+@media print { .side, .topbar, .tabs, .daybar .btn, .no-print { display: none !important; } .content { padding: 0; } .card { break-inside: avoid; } }
 #login { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); }
 .login-card { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
 .login-card h1 { margin: 0; font-size: 22px; }
@@ -216,7 +237,7 @@ table.sheet { border-collapse: collapse; width: max-content; min-width: 100%; fo
       <button class="menu-btn" id="menuBtn" aria-label="Open menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="crumb" id="crumb"></div>
       <div class="spacer"></div>
-      <span class="user-box" id="userBox"></span><span class="test-pill" id="syncPill">Saved in this browser only</span>
+      <span class="user-box" id="userBox"></span><span class="test-pill" id="syncPill">Saved in this browser only</span><button class="btn save small" data-save disabled>Save</button>
     </header>
     <main class="content" id="view"></main>
   </div>
@@ -249,23 +270,20 @@ const I = {
   adv: '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
   stock: '<path d="M4 18l3-8h10l3 8z"/><path d="M8 10l2-5h4l2 5"/>',
+  report: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
   chev: '<path d="M9 6l6 6-6 6"/>'
 };
 const svg = (p, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+// Flat menu: one line per area. The pages of an area are tabs at the top of the page.
 const NAV = [
-  { id: 'dashboard', label: 'Overview', icon: 'home' },
-  { id: 'start', label: 'Starting point', icon: 'flag' },
-  { id: 'cash', label: 'Cash book', icon: 'cash' },
-  { label: 'Money in', tag: 'in', icon: 'in', children: [
-    { id: 'sales', label: 'Sales sheet' }, { id: 'report-week', label: 'Weekly report' }, { id: 'report-month', label: 'Monthly report' } ] },
-  { label: 'Money out', tag: 'out', icon: 'out', children: [
-    { id: 'expenses', label: 'Daily expenses' }, { id: 'salaries', label: 'Salaries' } ] },
-  { label: 'Customers', icon: 'adv', children: [
-    { id: 'intake', label: 'Minerals brought in' }, { id: 'advances', label: 'Advances given' }, { id: 'balances', label: 'Customer balances' } ] },
-  { label: 'Milk', icon: 'drop', children: [ { id: 'milk-machines', label: 'Milk per machine' }, { id: 'milk', label: 'Milk stock' } ] },
-  { label: 'Minerals stock', icon: 'stock', children: [ { id: 'stock', label: 'Stock now' } ] },
-  { label: 'Setup', icon: 'cog', children: [ { id: 'prices', label: 'Prices and fixed costs' }, { id: 'machines', label: 'Machines' }, { id: 'team', label: 'Team' } ] }
+  { label: 'Overview', icon: 'home', pages: [['dashboard', 'Overview']] },
+  { label: 'Money in', icon: 'in', pages: [['sales', 'Sales']] },
+  { label: 'Money out', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Salaries']] },
+  { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances']] },
+  { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
+  { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock']] },
+  { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
 ];
 
 // ================= Example data (Zambian kwacha, grams) =================
@@ -338,8 +356,12 @@ function deriveIntake() {
   return { rows: out, bal };
 }
 
-// Milk per machine: carried from the day before + added from stock − used = balance. Lost = balance − counted left.
-// What was counted (or the balance, if nobody counted) carries over to the next day.
+// Milk per machine (since 29 Nov 2026): one row per machine per day with
+//   added = milk that went IN to the machine (taken from the stock)
+//   back  = milk that came OUT of the machine (goes back to the stock)
+//   lost  = in − out
+// Rows entered before have no "back" field (old way: carried + added − used, counted left). They keep their old result.
+const isNewMilk = r => r.back !== undefined;
 function deriveMachineMilk() {
   const carry = {}, lost = {};
   S.machines.forEach(m => { carry[norm(m.no)] = num(m.startMilk); lost[norm(m.no)] = 0; });
@@ -347,22 +369,25 @@ function deriveMachineMilk() {
   const rows = [];
   idx.forEach(i => {
     const r = S.machineMilk[i], k = norm(r.machine);
-    const from = carry[k] || 0, added = num(r.added), used = num(r.used);
-    const bal = from + added - used;
-    const counted = isBlank(r.left) ? null : num(r.left);
-    const l = counted === null ? null : bal - counted;
-    carry[k] = counted === null ? bal : counted;
+    let l;
+    if (isNewMilk(r)) {
+      l = isBlank(r.back) ? null : num(r.added) - num(r.back);
+    } else {
+      const bal = (carry[k] || 0) + num(r.added) - num(r.used);
+      const counted = isBlank(r.left) ? null : num(r.left);
+      l = counted === null ? null : bal - counted;
+      carry[k] = counted === null ? bal : counted;
+    }
     lost[k] = (lost[k] || 0) + (l || 0);
-    rows[i] = { name: machineName(r.machine), from, inn: from + added, bal, lost: l };
+    rows[i] = { lost: l, back: isNewMilk(r) ? num(r.back) : 0 };
   });
-  return { rows, now: carry, lost };
+  return { rows, lost };
 }
 
 const deriveRows = {
   intake: () => deriveIntake().rows,
   sales: () => S.sales.map(r => ({ total: num(r.grams) * num(r.price) })),
-  machineMilk: () => deriveMachineMilk().rows,
-  machines: () => { const d = deriveMachineMilk(); return S.machines.map(m => ({ now: d.now[norm(m.no)] || 0, lost: d.lost[norm(m.no)] || 0 })); }
+  machines: () => { const d = deriveMachineMilk(); return S.machines.map(m => ({ lost: d.lost[norm(m.no)] || 0 })); }
 };
 
 function stockMoves() {
@@ -378,7 +403,11 @@ function stockMoves() {
 function milkMoves() {
   const mv = [];
   S.milkBought.forEach(r => { if (num(r.grams)) mv.push({ date: r.date, who: r.from, inn: num(r.grams), out: 0, what: 'Bought' }); });
-  S.machineMilk.forEach(r => { if (num(r.added)) mv.push({ date: r.date, who: `${r.machine} · ${machineName(r.machine)}`, inn: 0, out: num(r.added), what: 'Given to machine' }); });
+  S.machineMilk.forEach(r => {
+    const who = `${r.machine} · ${machineName(r.machine)}`;
+    if (num(r.added)) mv.push({ date: r.date, who, inn: 0, out: num(r.added), what: 'Into machine' });
+    if (isNewMilk(r) && num(r.back)) mv.push({ date: r.date, who, inn: num(r.back), out: 0, what: 'Back from machine' });
+  });
   mv.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   let bal = num(S.start.milk);
   mv.forEach(m => { bal += m.inn - m.out; m.bal = bal; });
@@ -436,22 +465,6 @@ const SHEETS = {
       { k: 'amount', h: 'Amount (K)', t: 'num', w: 130, total: 'K' }
     ],
     blank: () => ({ date: todayStr(), category: 'Food', desc: '', by: '', amount: '' })
-  },
-  machineMilk: {
-    cols: [
-      { k: 'date', h: 'Date', t: 'date', w: 145 },
-      { k: 'machine', h: 'Machine', t: 'select', opts: machineNos, w: 95 },
-      { k: 'name', h: 'Name', t: 'calc', f: 'text', w: 170 },
-      { k: 'from', h: 'From day before', t: 'calc', f: 'g', w: 130 },
-      { k: 'added', h: '+ Added from stock', t: 'num', w: 145, total: 'g' },
-      { k: 'inn', h: '= Milk in', t: 'calc', f: 'g', w: 110 },
-      { k: 'used', h: '− Used today', t: 'num', w: 120, total: 'g' },
-      { k: 'bal', h: '= Balance', t: 'calc', f: 'g', strong: 1, w: 115 },
-      { k: 'left', h: 'Counted left', t: 'num', w: 115 },
-      { k: 'lost', h: 'Lost', t: 'calc', f: 'lost', total: 'lost', w: 120 }
-    ],
-    blank: () => ({ date: todayStr(), machine: machineNos()[0] || '', added: '', used: '', left: '' }),
-    after: () => renderMilkSummary()
   },
   milkBought: {
     cols: [
@@ -511,15 +524,14 @@ const SHEETS = {
     cols: [
       { k: 'no', h: 'Machine no.', t: 'text', w: 110 },
       { k: 'name', h: 'Name', t: 'text', w: 210 },
-      { k: 'startMilk', h: 'Milk inside at start (g)', t: 'num', w: 180, total: 'g' },
-      { k: 'now', h: 'Milk inside now', t: 'calc', f: 'g', strong: 1, total: 'g', w: 140 },
       { k: 'lost', h: 'Milk lost so far', t: 'calc', f: 'lost', total: 'lost', w: 140 }
     ],
-    blank: () => ({ no: 'M' + (S.machines.length + 1), name: '', startMilk: '' }),
-    after: () => renderStartNow()
+    blank: () => ({ no: 'M' + (S.machines.length + 1), name: '' })
   }
 };
 const LETTERS = 'ABCDEFGHIJKLMNOP';
+// Every list stored online (machineMilk has its own day form, not a sheet).
+const DATA_KEYS = () => [...Object.keys(SHEETS), 'machineMilk'];
 
 function fmtCell(f, v) {
   if (v === undefined || v === null) return '';
@@ -594,10 +606,11 @@ function addRow(key, focusKey) {
   mountSheet(key, { r: S[key].length - 1, k: focusKey || SHEETS[key].cols.find(c => c.t !== 'calc').k });
 }
 
+const saveBar = () => `<div class="save-row"><button class="btn save" data-save disabled>Save</button><span class="save-state" data-save-state></span></div>`;
 const sheetBlock = (key, addLabel, extra = '') => `
   <div class="sheet-tools">${canAdd(key) ? `<button class="btn primary" data-add="${key}">+ ${addLabel}</button>${extra}` : ''}
-  <span class="hint">Type like in Excel. Enter goes to the next row. Grey columns are calculated.</span></div>
-  <div id="sheet-${key}"></div>`;
+  <span class="hint">Type like in Excel. Enter goes to the next row. Grey columns are calculated. Press Save when you are done.</span></div>
+  <div id="sheet-${key}"></div>${canAdd(key) ? saveBar() : ''}`;
 
 function renderLists() {
   const uniq = arr => [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))];
@@ -641,11 +654,10 @@ const kpiLink = (href, label, value, note, cls = '') => `<a class="card kpi" hre
 function nowKpis() {
   const cash = cashMoves().now, st = stockMoves().now, milk = milkMoves().now;
   const owe = sum(Object.values(deriveIntake().bal), v => v);
-  const mm = deriveMachineMilk(), inMachines = sum(Object.values(mm.now), v => v);
   return `<div class="grid g-kpi">
     ${kpiLink('#cash', 'Cash in hand now', K0(cash), 'After every payment and sale', cash < 0 ? 'c-out' : '')}
     ${kpiLink('#stock', 'Minerals in stock', G(st), 'After every sale')}
-    ${kpiLink('#milk', 'Milk in stock', G(milk), `Plus ${G(inMachines)} inside the machines`)}
+    ${kpiLink('#milk', 'Milk in stock', G(milk), 'Available, after what came back from the machines')}
     ${kpiLink('#balances', 'Customers still owe us', K0(owe), 'Open advances', 'c-out')}
   </div>`;
 }
@@ -661,7 +673,7 @@ V.dashboard = () => {
   const unpaid = m.sales - paid;
   const mm = deriveMachineMilk();
   const lostMonth = sum(S.machineMilk.map((r, i) => ({ r, d: mm.rows[i] })).filter(x => inMonth(x.r.date)), x => (x.d && x.d.lost) || 0);
-  const usedMonth = sum(S.machineMilk.filter(r => inMonth(r.date)), r => num(r.used));
+  const usedMonth = sum(S.machineMilk.filter(r => inMonth(r.date)), r => num(r.added));
   const outLines = [['Paid for minerals (incl. transport, private)', m.minerals, '#intake'], ['Advances given', m.advances, '#advances'], ['Daily expenses', m.expenses, '#expenses'], ['Milk bought', m.milk, '#milk'], ['Salaries', m.salaries, '#salaries']];
   const maxOut = Math.max(1, ...outLines.map(l => l[1]));
   const weeks = [];
@@ -693,7 +705,7 @@ V.dashboard = () => {
   </div>
   <div class="result"><span>Result for ${monthName(selMonth)} (money in − money out)</span><b class="${m.net >= 0 ? 'c-in' : 'c-out'}">${m.net < 0 ? '− ' : ''}${K0(Math.abs(m.net))}</b></div>
   <div class="grid g-kpi">
-    ${kpiLink('#milk-machines', 'Milk used this month', G(usedMonth), 'By all machines')}
+    ${kpiLink('#milk-machines', 'Milk into machines this month', G(usedMonth), 'All machines together')}
     ${kpiLink('#milk-machines', 'Milk lost this month', lostText(lostMonth), lostMonth > 0 ? `Worth about ${K0(lostMonth * num(S.settings.milkPrice))}` : 'Nothing lost', lostMonth > 0 ? 'c-out' : '')}
   </div>
   <div class="card chart"><h2>Last 8 weeks<a class="link" href="#report-week">Weekly report →</a></h2>
@@ -708,9 +720,8 @@ V.start = () => {
     ${f('cash', 'Cash in hand (K)', 'Count the cash in the office')}
     ${f('milk', 'Milk in stock (g)', 'Milk in the store, not inside the machines')}
     ${f('minerals', 'Minerals in stock (g)', 'Minerals you have not sold yet')}
-  </div></div>
-  <div class="card"><h2>2. Milk inside each machine today</h2><p class="note" style="margin:0 0 10px">This is where each machine starts. The daily milk sheet carries it forward from here.</p>${sheetBlock('machines', 'Add machine')}</div>
-  <div class="card"><h2>3. Customers who already owe an advance</h2><p class="note" style="margin:0 0 10px">Advances from before you started. They are taken off the next time the customer brings minerals.</p>${sheetBlock('startAdv', 'Add customer')}</div>
+  </div>${isOwner() ? saveBar() : ''}</div>
+  <div class="card"><h2>2. Customers who already owe an advance</h2><p class="note" style="margin:0 0 10px">Advances from before you started. They are taken off the next time the customer brings minerals.</p>${sheetBlock('startAdv', 'Add customer')}</div>
   <div class="card"><h2>What you have now</h2><div id="startNow"></div></div>`;
 };
 function renderStartNow() { const el = document.getElementById('startNow'); if (el) el.innerHTML = nowKpis(); }
@@ -754,11 +765,11 @@ function periodReport(kind) {
       k, inP, milkRows, label: labelOf(k), short: kind === 'week' ? dshort(k) : monthName(k).split(' ')[0].slice(0, 3), ...m,
       count: s.length, soldG: sum(s, r => num(r.grams)), paid: sum(s.filter(r => r.status === 'Paid'), r => num(r.grams) * num(r.price)),
       inG: sum(S.intake.filter(r => inP(r.date)), r => num(r.grams)),
-      milkUsed: sum(milkRows, x => num(x.r.used)), milkLost: sum(milkRows, x => (x.d && x.d.lost) || 0),
+      milkUsed: sum(milkRows, x => num(x.r.added)), milkLost: sum(milkRows, x => (x.d && x.d.lost) || 0),
       cashStart: num(S.start.cash) + before(cash.moves, k, x => x.inn - x.out),
       cashEnd: num(S.start.cash) + upTo(cash.moves, k, x => x.inn - x.out),
       stockEnd: num(S.start.minerals) + upTo(S.intake, k, r => num(r.grams)) - upTo(S.sales, k, r => num(r.grams)),
-      milkEnd: num(S.start.milk) + upTo(S.milkBought, k, r => num(r.grams)) - upTo(S.machineMilk, k, r => num(r.added))
+      milkEnd: num(S.start.milk) + upTo(S.milkBought, k, r => num(r.grams)) - upTo(S.machineMilk, k, r => num(r.added) - (isNewMilk(r) ? num(r.back) : 0))
     };
   };
   const rows = keys.map(calc);
@@ -772,7 +783,7 @@ function periodReport(kind) {
   const cats = Object.entries(perCat).sort((a, b) => b[1] - a[1]);
   const perMachine = S.machines.map(mch => {
     const xs = c.milkRows.filter(x => norm(x.r.machine) === norm(mch.no));
-    return { no: mch.no, name: mch.name, days: xs.length, added: sum(xs, x => num(x.r.added)), used: sum(xs, x => num(x.r.used)), lost: sum(xs, x => (x.d && x.d.lost) || 0) };
+    return { no: mch.no, name: mch.name, days: xs.length, added: sum(xs, x => num(x.r.added)), back: sum(xs, x => (x.d && x.d.back) || 0), lost: sum(xs, x => (x.d && x.d.lost) || 0) };
   });
   const perCust = {}; S.intake.forEach((r, i) => { if (!c.inP(r.date)) return; const n = String(r.customer || '?').trim(); const o = perCust[norm(n)] = perCust[norm(n)] || { name: n, g: 0, value: 0, pay: 0 }; o.g += num(r.grams); o.value += (intakeD[i] || {}).value || 0; o.pay += Math.max(0, (intakeD[i] || {}).pay || 0); });
   const custs = Object.values(perCust).sort((a, b) => b.g - a.g);
@@ -794,15 +805,15 @@ function periodReport(kind) {
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Cash</span><span class="value">${K0(c.cashEnd)}</span><span class="note">At the end · was ${K0(c.cashStart)} at the start</span></div>
     <div class="card kpi"><span class="label">Minerals</span><span class="value">${G(c.stockEnd)}</span><span class="note">In stock at the end · +${G(c.inG)} in, −${G(c.soldG)} sold</span></div>
-    <div class="card kpi"><span class="label">Milk</span><span class="value">${G(c.milkEnd)}</span><span class="note">In stock at the end · ${G(c.milkUsed)} used</span></div>
+    <div class="card kpi"><span class="label">Milk</span><span class="value">${G(c.milkEnd)}</span><span class="note">In stock at the end · ${G(c.milkUsed)} into machines</span></div>
     <div class="card kpi"><span class="label">Milk lost</span><span class="value ${c.milkLost > 0 ? 'c-out' : ''}">${lostText(c.milkLost)}</span><span class="note">${c.milkLost > 0 ? 'About ' + K0(c.milkLost * num(S.settings.milkPrice)) : 'Nothing lost'}</span></div>
   </div>
   <div class="grid g-2e">
     <div class="card"><h2>Milk per machine</h2>${dataTable([
       { h: 'Machine', f: r => `<b>${esc(r.no)}</b> ${esc(r.name)}` }, { h: 'Days', num: 1, f: r => r.days },
-      { h: 'Added', num: 1, f: r => G(r.added) }, { h: 'Used', num: 1, f: r => G(r.used) },
+      { h: 'Milk in', num: 1, f: r => G(r.added) }, { h: 'Milk out', num: 1, f: r => G(r.back) },
       { h: 'Lost', num: 1, f: r => `<span class="${r.lost > 0 ? 'c-out' : ''}">${lostText(r.lost)}</span>` }
-    ], perMachine, ['Total', sum(perMachine, r => r.days), G(sum(perMachine, r => r.added)), G(sum(perMachine, r => r.used)), lostText(sum(perMachine, r => r.lost))])}</div>
+    ], perMachine, ['Total', sum(perMachine, r => r.days), G(sum(perMachine, r => r.added)), G(sum(perMachine, r => r.back)), lostText(sum(perMachine, r => r.lost))])}</div>
     <div class="card"><h2>Expenses per category</h2>${cats.length ? `<div class="lines">${cats.map(([t, v]) => line(esc(t), v, cats[0][1], 'out')).join('')}</div>
       <p class="note" style="margin:12px 0 0">Total ${K0(c.expenses)}</p>` : '<p class="note" style="margin:0">No expenses.</p>'}</div>
   </div>
@@ -814,7 +825,7 @@ function periodReport(kind) {
     { h: kind === 'week' ? 'Week' : 'Month', f: r => r.k === c.k ? `<b>${r.label}</b>` : r.label },
     { h: 'Minerals in', num: 1, f: r => G(r.inG) }, { h: 'Minerals sold', num: 1, f: r => G(r.soldG) },
     { h: 'Money in', num: 1, f: r => `<span class="c-in">${K0(r.sales)}</span>` }, { h: 'Money out', num: 1, f: r => `<span class="c-out">${K0(r.out)}</span>` },
-    { h: 'Result', num: 1, f: r => signedK(r.net) }, { h: 'Milk used', num: 1, f: r => G(r.milkUsed) }, { h: 'Milk lost', num: 1, f: r => lostText(r.milkLost) },
+    { h: 'Result', num: 1, f: r => signedK(r.net) }, { h: 'Milk into machines', num: 1, f: r => G(r.milkUsed) }, { h: 'Milk lost', num: 1, f: r => lostText(r.milkLost) },
     { h: 'Cash at end', num: 1, f: r => `<b>${K0(r.cashEnd)}</b>` }
   ], [...rows].reverse(), ['Total', G(sum(rows, r => r.inG)), G(sum(rows, r => r.soldG)), K0(sum(rows, r => r.sales)), K0(sum(rows, r => r.out)), signedK(sum(rows, r => r.net)), G(sum(rows, r => r.milkUsed)), lostText(sum(rows, r => r.milkLost)), ''])}
   ${kind === 'week' ? '<p class="note" style="margin:10px 0 0">Salaries are paid monthly, so they are in the monthly report only. Cash at end does include salaries marked "Paid".</p>' : ''}</div>`;
@@ -822,36 +833,185 @@ function periodReport(kind) {
 V['report-week'] = () => head('Weekly report', 'Monday to Sunday. Everything entered during the week, added up automatically.') + periodReport('week');
 V['report-month'] = () => head('Monthly report', 'Everything entered during the month, added up automatically, including salaries.') + periodReport('month');
 
+// ---- Daily report: everything that happened on one day, on one page ----
+let repDay = null;
+V['report-day'] = () => {
+  if (!repDay) repDay = todayStr();
+  const D = repDay, onDay = d => d === D;
+  const m = money(onDay, false);
+  const salPaid = S.salaries.filter(r => r.status === 'Paid' && r.paidOn === D && num(r.salary));
+  const salTotal = sum(salPaid, r => num(r.salary));
+  const moneyOut = m.out + salTotal;
+  const cash = cashMoves(), dayMoves = cash.moves.filter(x => x.date === D);
+  const cashStart = num(S.start.cash) + sum(cash.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
+  const cashEnd = cashStart + sum(dayMoves, x => x.inn - x.out);
+  const intakeD = deriveIntake().rows, mm = deriveMachineMilk();
+  const intake = S.intake.map((r, i) => ({ r, d: intakeD[i] || {} })).filter(x => onDay(x.r.date));
+  const advances = S.advances.filter(r => onDay(r.date));
+  const sales = S.sales.filter(r => onDay(r.date));
+  const expenses = S.expenses.filter(r => onDay(r.date));
+  const bought = S.milkBought.filter(r => onDay(r.date));
+  const milkRows = S.machineMilk.map((r, i) => ({ r, d: mm.rows[i] || {} })).filter(x => onDay(x.r.date));
+  const mv = milkMoves(), milkStart = num(S.start.milk) + sum(mv.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
+  const milkEnd = milkStart + sum(mv.moves.filter(x => x.date === D), x => x.inn - x.out);
+  const st = stockMoves(), minStart = num(S.start.minerals) + sum(st.moves.filter(x => x.date && x.date < D), x => x.inn - x.out);
+  const minEnd = minStart + sum(st.moves.filter(x => x.date === D), x => x.inn - x.out);
+  const net = m.sales - moneyOut;
+  const none = t => `<p class="note" style="margin:0">${t}</p>`;
+  const card = (title, body, href) => `<div class="card"><h2>${title}${href ? `<a class="link no-print" href="${href}">Open →</a>` : ''}</h2>${body}</div>`;
+  const perMachine = S.machines.map(mc => {
+    const xs = milkRows.filter(x => norm(x.r.machine) === norm(mc.no));
+    return { no: mc.no, name: mc.name, n: xs.length, inn: sum(xs, x => num(x.r.added)), out: sum(xs, x => x.d.back || 0), lost: sum(xs, x => x.d.lost || 0), open: xs.some(x => x.d.lost === null) };
+  });
+
+  return head('Daily report', 'Everything that happened on one day: money in and out, customers, sales, expenses and milk. Nothing to type here.',
+    `<button class="btn no-print" onclick="window.print()">Print</button>`) + `
+  <div class="card">${dayBar('report', D)}</div>
+  <div class="grid g-kpi">
+    <div class="card kpi"><span class="label">Money in</span><span class="value c-in">${K0(m.sales)}</span><span class="note">${sales.length} sale${sales.length === 1 ? '' : 's'} · ${G(sum(sales, r => num(r.grams)))} sold</span></div>
+    <div class="card kpi"><span class="label">Money out</span><span class="value c-out">${K0(moneyOut)}</span><span class="note">Customers, advances, expenses, milk${salTotal ? ', salaries' : ''}</span></div>
+    <div class="card kpi"><span class="label">Result of the day</span><span class="value ${net >= 0 ? 'c-in' : 'c-out'}">${net < 0 ? '− ' : ''}${K0(Math.abs(net))}</span><span class="note">Money in − money out</span></div>
+    <div class="card kpi"><span class="label">Cash at end of day</span><span class="value ${cashEnd < 0 ? 'c-out' : ''}">${K0(cashEnd)}</span><span class="note">Was ${K0(cashStart)} in the morning</span></div>
+  </div>
+  <div class="grid g-kpi">
+    <div class="card kpi"><span class="label">Milk in stock</span><span class="value">${G(milkEnd)}</span><span class="note">End of day · was ${G(milkStart)}</span></div>
+    <div class="card kpi"><span class="label">Milk lost today</span><span class="value ${sum(perMachine, r => r.lost) > 0 ? 'c-out' : ''}">${lostText(sum(perMachine, r => r.lost))}</span><span class="note">${G(sum(perMachine, r => r.inn))} in · ${G(sum(perMachine, r => r.out))} out</span></div>
+    <div class="card kpi"><span class="label">Minerals in stock</span><span class="value">${G(minEnd)}</span><span class="note">End of day · was ${G(minStart)}</span></div>
+    <div class="card kpi"><span class="label">Customers still owe us</span><span class="value c-out">${K0(sum(Object.values(deriveIntake().bal), v => v))}</span><span class="note">Open advances now</span></div>
+  </div>
+
+  ${card('Money in and out (cash)', dayMoves.length ? dataTable([
+    { h: 'What', f: r => chip(r.what, r.inn ? 'in' : 'out') }, { h: 'Who / what for', f: r => esc(r.who) },
+    { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${K0(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${K0(r.out)}</span>` : '' }
+  ], dayMoves, ['Total', '', `<span class="c-in">+ ${K0(sum(dayMoves, r => r.inn))}</span>`, `<span class="c-out">− ${K0(sum(dayMoves, r => r.out))}</span>`]) : none('No cash came in or went out.'), '#cash')}
+
+  <div class="section-title">Customers</div>
+  ${card('Minerals brought in', intake.length ? dataTable([
+    { h: 'Customer', f: x => `<b>${esc(x.r.customer)}</b>` }, { h: 'Minerals', num: 1, f: x => G(num(x.r.grams)) }, { h: 'Value', num: 1, f: x => K0(x.d.value || 0) },
+    { h: 'Advance off', num: 1, f: x => K0(x.d.adv || 0) }, { h: 'Transport', num: 1, f: x => K0(num(x.r.transport)) }, { h: 'Machine cost', num: 1, f: x => K0(num(x.r.mc)) },
+    { h: 'Private', num: 1, f: x => K0(num(x.r.priv)) }, { h: 'Paid to customer', num: 1, f: x => (x.d.pay || 0) < 0 ? chip('Still owes ' + K0(-x.d.pay), 'out') : `<b>${K0(x.d.pay || 0)}</b>` }
+  ], intake, ['Total', G(sum(intake, x => num(x.r.grams))), K0(sum(intake, x => x.d.value || 0)), K0(sum(intake, x => x.d.adv || 0)), K0(sum(intake, x => num(x.r.transport))), K0(sum(intake, x => num(x.r.mc))), K0(sum(intake, x => num(x.r.priv))), K0(sum(intake, x => Math.max(0, x.d.pay || 0)))]) : none('No customer brought minerals.'), '#intake')}
+  ${card('Advances given', advances.length ? dataTable([
+    { h: 'Customer', f: r => `<b>${esc(r.customer)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Advance', num: 1, f: r => K0(num(r.amount)) }
+  ], advances, ['Total', '', K0(sum(advances, r => num(r.amount)))]) : none('No advances given.'), '#advances')}
+
+  <div class="section-title">Sales and expenses</div>
+  <div class="grid g-2e">
+    ${card('Sales', sales.length ? dataTable([
+      { h: 'Sold to', f: r => `<b>${esc(r.buyer)}</b>` }, { h: 'Minerals', num: 1, f: r => G(num(r.grams)) }, { h: 'Total', num: 1, f: r => K0(num(r.grams) * num(r.price)) },
+      { h: 'Paid?', f: r => chip(r.status || '', r.status === 'Paid' ? 'in' : 'warn') }
+    ], sales, ['Total', G(sum(sales, r => num(r.grams))), K0(m.sales), '']) : none('No sales.'), '#sales')}
+    ${card('Expenses', expenses.length ? dataTable([
+      { h: 'Category', f: r => esc(r.category) }, { h: 'What for', f: r => esc(r.desc) }, { h: 'Paid by', f: r => esc(r.by) }, { h: 'Amount', num: 1, f: r => K0(num(r.amount)) }
+    ], expenses, ['Total', '', '', K0(m.expenses)]) : none('No expenses.'), '#expenses')}
+  </div>
+  ${salPaid.length ? card('Salaries paid', dataTable([{ h: 'Name', f: r => esc(r.name) }, { h: 'Job', f: r => esc(r.job) }, { h: 'Salary', num: 1, f: r => K0(num(r.salary)) }], salPaid, ['Total', '', K0(salTotal)]), '#salaries') : ''}
+
+  <div class="section-title">Milk</div>
+  <div class="grid g-2e">
+    ${card('Milk per machine', milkRows.length ? dataTable([
+      { h: 'Machine', f: r => `<b>${esc(r.no)}</b> ${esc(r.name)}` }, { h: 'Milk in', num: 1, f: r => r.n ? G(r.inn) : '—' }, { h: 'Milk out', num: 1, f: r => r.n ? G(r.out) : '—' },
+      { h: 'Lost', num: 1, f: r => !r.n ? '—' : r.open ? chip('Out not filled in', 'warn') : `<span class="${r.lost > 0 ? 'c-out' : ''}">${lostText(r.lost)}</span>` }
+    ], perMachine, ['Total', G(sum(perMachine, r => r.inn)), G(sum(perMachine, r => r.out)), lostText(sum(perMachine, r => r.lost))]) : none('No milk entered for the machines.'), '#milk-machines')}
+    ${card('Milk bought', bought.length ? dataTable([
+      { h: 'Bought from', f: r => esc(r.from) }, { h: 'Milk', num: 1, f: r => G(num(r.grams)) }, { h: 'Paid', num: 1, f: r => K0(num(r.amount)) }
+    ], bought, ['Total', G(sum(bought, r => num(r.grams))), K0(m.milk)]) : none('No milk bought.'), '#milk-bought')}
+  </div>`;
+};
+
 V.expenses = () => head('Daily expenses', 'Food, fuel, gas, transport, repairs and other daily costs. Each one is taken off the cash automatically.') + sheetBlock('expenses', 'Add expense');
 
-V['milk-machines'] = () => head('Milk per machine', 'One row per machine per day. What is left carries over to the next day by itself. Milk added here is taken off the milk stock.') + `
+// ---- Milk per machine: one simple form per day, one line per machine ----
+let milkDay = null;
+const shiftDay = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const dlong = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dayBar = (kind, d) => `<div class="daybar"><button class="btn" data-day="${kind}" data-step="-1" aria-label="Day before">‹</button>
+  <input type="date" data-dayinp="${kind}" value="${d}" aria-label="Day"><button class="btn" data-day="${kind}" data-step="1" aria-label="Next day">›</button>
+  <button class="btn" data-day="${kind}" data-step="0">Today</button><b style="margin-left:6px">${dlong(d)}</b></div>`;
+const milkRowFor = (date, no) => S.machineMilk.find(r => isNewMilk(r) && r.date === date && norm(r.machine) === norm(no));
+const milkLostOf = r => r && !isBlank(r.back) ? num(r.added) - num(r.back) : null;
+
+V['milk-machines'] = () => {
+  if (!milkDay) milkDay = todayStr();
+  return head('Milk per machine', 'Choose the day. For each machine type the milk that went in and the milk that came out. Lost is calculated by itself, and the milk that came out goes back to the stock.') + `
+  <div class="card">${dayBar('milk', milkDay)}<div id="milkDay" style="margin-top:12px"></div>
+    <p class="note" style="margin:10px 0 0">Milk in is taken from the stock. Milk out goes back to the stock. Lost = milk in − milk out.</p>${canAdd('machineMilk') ? saveBar() : ''}</div>
   <div class="grid g-kpi" id="milkSummary"></div>
-  <div class="legend-row" style="margin:6px 0 4px"><span><i style="background:var(--surface)"></i>You type</span><span><i style="background:var(--calc)"></i>Calculated</span>
-  <span>Balance = from day before + added − used · Lost = balance − counted left</span></div>` +
-  sheetBlock('machineMilk', 'Add one row', `<button class="btn" data-add-day="1">+ Add today for all ${S.machines.length} machines</button>`);
+  <div class="card"><h2>Days entered</h2><div id="milkDays"></div></div>`;
+};
+function renderMilkDay() {
+  const host = document.getElementById('milkDay'); if (!host) return;
+  const cell = (m, i, k) => {
+    const r = milkRowFor(milkDay, m.no);
+    const dis = r ? !canEdit('machineMilk', r) : !canAdd('machineMilk');
+    return `<input class="cell" inputmode="decimal" autocomplete="off" data-mm="${i}" data-mk="${k}" value="${r ? esc(r[k]) : ''}"${dis ? ' disabled' : ''} aria-label="${esc(m.no)} ${k === 'added' ? 'milk in' : 'milk out'}">`;
+  };
+  host.innerHTML = dataTable([
+    { h: 'Machine', f: x => `<b>${esc(x.m.no)}</b> ${esc(x.m.name)}` },
+    { h: 'Milk in (g)', num: 1, f: x => cell(x.m, x.i, 'added') },
+    { h: 'Milk out (g)', num: 1, f: x => cell(x.m, x.i, 'back') },
+    { h: 'Lost', num: 1, f: x => `<span data-mlost="${x.i}"></span>` }
+  ], S.machines.map((m, i) => ({ m, i })), ['Total', '<span data-mtot="in"></span>', '<span data-mtot="out"></span>', '<span data-mtot="lost"></span>']);
+  updateMilkDay();
+}
+function updateMilkDay() {
+  let ti = 0, to = 0, tl = 0;
+  S.machines.forEach((m, i) => {
+    const r = milkRowFor(milkDay, m.no), l = milkLostOf(r);
+    if (r) { ti += num(r.added); to += num(r.back); }
+    tl += l || 0;
+    const el = document.querySelector(`[data-mlost="${i}"]`);
+    if (el) { el.textContent = l === null ? '—' : lostText(l); el.className = l > 0 ? 'c-out' : ''; }
+  });
+  const set = (k, v) => { const el = document.querySelector(`[data-mtot="${k}"]`); if (el) el.textContent = v; };
+  set('in', G(ti)); set('out', G(to)); set('lost', lostText(tl));
+  renderMilkSummary(); renderMilkDays();
+}
 function renderMilkSummary() {
   const host = document.getElementById('milkSummary'); if (!host) return;
-  const d = deriveMachineMilk();
+  const d = deriveMachineMilk(), stock = milkMoves().now;
   const totalLost = sum(Object.values(d.lost), v => v);
-  host.innerHTML = S.machines.map(m => {
-    const k = norm(m.no), l = d.lost[k] || 0;
-    return `<div class="card kpi"><span class="label">${esc(m.no)} · ${esc(m.name)}</span><span class="value">${G(d.now[k] || 0)}</span><span class="note">Inside now · lost so far: <b class="${l > 0 ? 'c-out' : ''}">${lostText(l)}</b></span></div>`;
-  }).join('') + `<div class="card kpi"><span class="label">All machines</span><span class="value">${G(sum(Object.values(d.now), v => v))}</span><span class="note">Lost so far: <b class="${totalLost > 0 ? 'c-out' : ''}">${lostText(totalLost)}</b>${totalLost > 0 ? ` · about ${K0(totalLost * num(S.settings.milkPrice))}` : ''}</span></div>`;
+  host.innerHTML = `<a class="card kpi" href="#milk" style="text-decoration:none;color:inherit"><span class="label">Milk in stock now</span><span class="value ${stock < 0 ? 'c-out' : ''}">${G(stock)}</span><span class="note">Available, after what came back</span></a>` +
+    S.machines.map(m => { const l = d.lost[norm(m.no)] || 0; return `<div class="card kpi"><span class="label">${esc(m.no)} · ${esc(m.name)}</span><span class="value ${l > 0 ? 'c-out' : ''}">${lostText(l)}</span><span class="note">Lost so far</span></div>`; }).join('') +
+    `<div class="card kpi"><span class="label">All machines</span><span class="value ${totalLost > 0 ? 'c-out' : ''}">${lostText(totalLost)}</span><span class="note">Lost so far${totalLost > 0 && num(S.settings.milkPrice) ? ` · about ${K0(totalLost * num(S.settings.milkPrice))}` : ''}</span></div>`;
+}
+function renderMilkDays() {
+  const host = document.getElementById('milkDays'); if (!host) return;
+  const d = deriveMachineMilk(), days = {};
+  S.machineMilk.forEach((r, i) => {
+    const k = r.date || '';
+    const o = days[k] = days[k] || { date: k, inn: 0, out: 0, lost: 0, old: false };
+    o.inn += num(r.added); o.out += (d.rows[i] || {}).back || 0; o.lost += (d.rows[i] || {}).lost || 0; if (!isNewMilk(r)) o.old = true;
+  });
+  const list = Object.values(days).sort((a, b) => b.date.localeCompare(a.date));
+  host.innerHTML = list.length ? dataTable([
+    { h: 'Day', f: r => `${r.date === milkDay ? '<b>' : ''}${dshort(r.date) || '(no date)'}${r.date === milkDay ? '</b>' : ''}${r.old ? ' ' + chip('old way', 'neutral') : ''}` },
+    { h: 'Milk in', num: 1, f: r => G(r.inn) }, { h: 'Milk out', num: 1, f: r => G(r.out) },
+    { h: 'Lost', num: 1, f: r => `<span class="${r.lost > 0 ? 'c-out' : ''}">${lostText(r.lost)}</span>` },
+    { h: '', f: r => r.date ? `<button class="btn" style="padding:4px 10px" data-day="milk" data-goto="${r.date}">Open</button>` : '' }
+  ], list) : '<p class="note" style="margin:0">Nothing entered yet.</p>';
 }
 
-V.milk = () => head('Milk stock', 'Milk in the store. Starts from the Starting point, goes up when you buy milk and down when milk is given to a machine.') + `
+V['milk-bought'] = () => head('Milk bought', 'Every time you buy milk. The milk is added to the stock, the amount paid is taken off the cash.') +
+  `<div class="card">${sheetBlock('milkBought', 'Add milk bought')}</div>`;
+
+V.milk = () => {
+  const f = `<div class="field" style="max-width:320px"><label for="st-milk">Milk in stock at the start (g)</label><input${isOwner() ? '' : ' disabled'} id="st-milk" data-start="milk" inputmode="decimal" value="${esc(S.start.milk)}"><small>Counted on ${dshort(S.start.date) || 'the start date'} (same as Setup → Starting point)</small></div>`;
+  return head('Milk: starting point and stock', 'The stock starts here, goes up when you buy milk or milk comes back from a machine, and goes down when milk goes into a machine.') + `
+  <div class="card" style="max-width:760px"><h2>Starting point</h2>${f}${isOwner() ? saveBar() : ''}</div>
   <div id="milkStock"></div>
-  <div class="card"><h2>Milk bought</h2><p class="note" style="margin:0 0 10px">The amount paid is taken off the cash.</p>${sheetBlock('milkBought', 'Add milk bought')}</div>
   <div class="card"><h2>Every movement</h2><div id="milkMoves"></div></div>`;
+};
 function renderMilkStock() {
   const host = document.getElementById('milkStock'); if (!host) return;
   const st = milkMoves();
-  const inn = sum(st.moves, m => m.inn), out = sum(st.moves, m => m.out);
+  const bought = sum(S.milkBought, r => num(r.grams));
+  const inM = sum(S.machineMilk, r => num(r.added)), back = sum(S.machineMilk, r => isNewMilk(r) ? num(r.back) : 0);
   host.innerHTML = `<div class="grid g-kpi">
     <div class="card kpi"><span class="label">Milk in stock now</span><span class="value ${st.now < 0 ? 'c-out' : ''}">${G(st.now)}</span></div>
-    <div class="card kpi"><span class="label">Bought</span><span class="value c-in">+ ${G(inn)}</span></div>
-    ${kpiLink('#milk-machines', 'Given to machines', '− ' + G(out), 'See milk per machine', 'c-out')}
-    ${kpiLink('#start', 'Starting stock', G(num(S.start.milk)), 'Change on Starting point')}
+    ${kpiLink('#milk-bought', 'Bought', '+ ' + G(bought), 'See milk bought', 'c-in')}
+    ${kpiLink('#milk-machines', 'Into machines', '− ' + G(inM), 'See milk per machine', 'c-out')}
+    ${kpiLink('#milk-machines', 'Back from machines', '+ ' + G(back), 'Put back on the stock', 'c-in')}
   </div>`;
   document.getElementById('milkMoves').innerHTML = dataTable([
     { h: 'Date', f: r => dshort(r.date) }, { h: 'What', f: r => chip(r.what, r.inn ? 'in' : 'out') }, { h: 'From / machine', f: r => esc(r.who) },
@@ -883,7 +1043,8 @@ V.balances = () => {
     `<div class="card">${dataTable([
       { h: 'Customer', f: r => `<b>${esc(r.name)}</b>` }, { h: 'Advances given', num: 1, f: r => K0(r.adv) }, { h: 'Minerals brought', num: 1, f: r => G(r.grams) },
       { h: 'Paid for minerals', num: 1, f: r => K0(r.paid) }, { h: 'Still owes us', num: 1, f: r => r.owe > 0 ? chip(K0(r.owe), 'out') : chip('Nothing', 'in') }
-    ], list, ['Total', K0(sum(list, r => r.adv)), G(sum(list, r => r.grams)), K0(sum(list, r => r.paid)), K0(sum(list, r => r.owe))])}</div>`;
+    ], list, ['Total', K0(sum(list, r => r.adv)), G(sum(list, r => r.grams)), K0(sum(list, r => r.paid)), K0(sum(list, r => r.owe))])}</div>
+    <div class="card"><h2>Balances from before the start</h2><p class="note" style="margin:0 0 10px">Customers who already owed an advance before you started with SomZam. They are added to the list above.</p>${sheetBlock('startAdv', 'Add customer')}</div>`;
 };
 
 V.stock = () => {
@@ -912,7 +1073,7 @@ V.prices = () => {
     ${f('transport', 'Transport, usual amount (K)', 'Filled in for new rows; change it per row if different')}
     ${f('sellPrice', 'Selling price per gram (K)', 'Used for new sales')}
     ${f('milkPrice', 'Milk price per gram (K)', 'Used to show what lost milk is worth')}
-  </div></div>
+  </div>${isOwner() ? saveBar() : ''}</div>
   ${!CLOUD ? `<div class="card" style="max-width:760px"><h2>Backup</h2><p class="note" style="margin:0 0 12px">Everything is saved in this browser only, on this device. Download a backup at the end of every day and keep it safe. Restore puts a backup back (for example on a new computer).</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="backupBtn">Download backup</button><button class="btn" id="restoreBtn">Restore from backup</button><input type="file" id="restoreFile" accept=".json,application/json" hidden><button class="btn" id="clearBtn">Clear everything</button></div></div>`
   : isOwner() ? `<div class="card" style="max-width:760px"><h2>Data</h2><p class="note" style="margin:0 0 12px">Everything is saved online; everyone with a login sees the same data. You can still download a copy for your own records.</p>
@@ -932,9 +1093,9 @@ V.team = () => {
     <li>Email: their login name + <b>@somzam.local</b> (for example <b>peter@somzam.local</b>), choose a password, tick <b>Auto Confirm User</b>.</li>
     <li>They appear here as "Waiting". Set them to <b>Staff</b> and type their name.</li>
     <li>They log in with just <b>peter</b> and the password.</li></ol>
-  <p class="note" style="margin:12px 0 0">Staff can add sales, expenses, minerals brought in, advances, milk bought and milk per machine, and change only what they entered themselves. They cannot see salaries or change prices, machines or the starting point.</p></div>`;
+  <p class="note" style="margin:12px 0 0">Staff can add sales, expenses, minerals brought in, advances, milk bought and milk per machine, and change only what they entered themselves. They cannot see salaries or change prices, machines or the starting point. Name and role changes here are saved straight away.</p></div>`;
 };
-V.machines = () => head('Machines', 'The 5 machines, the milk inside each one at the start, and what is inside now.') + sheetBlock('machines', 'Add machine');
+V.machines = () => head('Machines', 'The machines and how much milk each one has lost so far.') + sheetBlock('machines', 'Add machine');
 
 // ================= Online saving (Supabase) =================
 function uuid() {
@@ -947,25 +1108,47 @@ function fromEntry(e) { return Object.assign({}, e.data, { _id: e.id, _by: e.cre
 function localRows() {
   let d = null; try { d = JSON.parse(localStorage.getItem('somzam-live')); } catch (e) { d = null; }
   if (!d || typeof d !== 'object') return 0;
-  return sum(Object.keys(SHEETS).filter(k => k !== 'machines' && Array.isArray(d[k])), k => d[k].length);
+  return sum(DATA_KEYS().filter(k => k !== 'machines' && Array.isArray(d[k])), k => d[k].length);
 }
 
 function setSync(state) {
   const el = document.getElementById('syncPill'); if (!el) return;
-  const map = { local: ['Saved in this browser only', ''], saving: ['Saving…', ''], saved: ['Online · all saved', 'ok'], error: ['Not saved · check internet', 'bad'], loading: ['Loading…', ''] };
+  if (dirty && (state === 'saved' || state === 'local')) state = 'unsaved';
+  const map = { local: ['Saved in this browser only', ''], saving: ['Saving…', ''], saved: ['Online · all saved', 'ok'], unsaved: ['Not saved yet · press Save', 'dirty'], error: ['Not saved · check internet', 'bad'], loading: ['Loading…', ''] };
   const [t, cls] = map[state] || map.local;
   el.textContent = t; el.className = 'test-pill ' + cls;
 }
 
+// Changes are kept as "not saved yet" until someone presses Save (client wish, 29 Nov 2026).
 const pending = new Map();
-let flushTimer = null, inFlight = 0;
-function saveRow(key, row) { if (!CLOUD) return persist(); if (!row._id) row._id = uuid(); pending.set(row._id, { key, row }); queueFlush(500); }
-function saveSetting(k) { if (!CLOUD) return persist(); pending.set('setting:' + k, { setting: k }); queueFlush(500); }
+let flushTimer = null, inFlight = 0, dirty = false;
+function saveRow(key, row) { if (CLOUD) { if (!row._id) row._id = uuid(); pending.set(row._id, { key, row }); } markDirty(); }
+function saveSetting(k) { if (CLOUD) pending.set('setting:' + k, { setting: k }); markDirty(); }
+function markDirty() { dirty = true; setSync('unsaved'); updateSaveUi(); }
+function updateSaveUi() {
+  const n = CLOUD ? pending.size : (dirty ? 1 : 0);
+  document.querySelectorAll('[data-save]').forEach(b => { b.disabled = !dirty; b.textContent = dirty ? 'Save' : 'Saved ✓'; });
+  document.querySelectorAll('[data-save-state]').forEach(s => {
+    s.textContent = dirty ? (CLOUD ? `${n} change${n === 1 ? '' : 's'} not saved yet` : 'Changes not saved yet') : '';
+    s.classList.toggle('dirty', dirty);
+  });
+}
+async function saveAll() {
+  if (!dirty) return true;
+  if (!CLOUD) { persist(); dirty = false; setSync('local'); updateSaveUi(); toast('Saved'); return true; }
+  await flush();
+  if (pending.size) { toast('Not saved yet · check the internet. It will try again.'); return false; }
+  dirty = false; updateSaveUi(); toast('Saved'); return true;
+}
+async function discardChanges() {
+  pending.clear(); dirty = false; updateSaveUi();
+  if (CLOUD) { setSync('loading'); try { await loadCloud(); setSync('saved'); } catch (e) { setSync('error'); } } else { load(); setSync('local'); }
+}
 function queueFlush(ms) { setSync('saving'); clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms); }
 async function flush() {
   clearTimeout(flushTimer);
   const items = [...pending.values()]; pending.clear();
-  if (!items.length) { if (!inFlight) setSync('saved'); return; }
+  if (!items.length) { if (!inFlight) { dirty = false; setSync('saved'); updateSaveUi(); } return; }
   inFlight++;
   const rows = items.filter(i => i.row).map(i => ({ id: i.row._id, sheet: i.key, data: cleanRow(i.row) }));
   const sets = items.filter(i => i.setting).map(i => ({ key: i.setting, value: S[i.setting] }));
@@ -975,7 +1158,7 @@ async function flush() {
     if (sets.length && !err) { const r = await sb.from('settings').upsert(sets); if (r.error) err = r.error; }
   } catch (e) { err = e; }
   inFlight--;
-  if (!err) { setSync(pending.size ? 'saving' : 'saved'); return; }
+  if (!err) { if (pending.size) setSync('unsaved'); else { dirty = false; setSync('saved'); updateSaveUi(); } return; }
   const network = !err.code || /fetch|network|timeout/i.test(String(err.message));
   if (network) {
     items.forEach(i => { const id = i.row ? i.row._id : 'setting:' + i.setting; if (!pending.has(id)) pending.set(id, i); });
@@ -990,11 +1173,11 @@ async function removeRow(key, row) {
   const r = await sb.from('entries').delete().eq('id', row._id);
   if (r.error) { toast('Not deleted: ' + r.error.message); reloadCloud(); }
 }
-window.addEventListener('beforeunload', e => { if (CLOUD && (pending.size || inFlight)) { flush(); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (dirty || inFlight) { e.preventDefault(); e.returnValue = ''; } });
 
 async function loadCloud() {
   const fresh = JSON.parse(JSON.stringify(EXAMPLE));
-  Object.keys(SHEETS).forEach(k => fresh[k] = []);
+  DATA_KEYS().forEach(k => fresh[k] = []);
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('entries').select('id,sheet,data,created_by').order('created_at').order('id').range(from, from + 999);
     if (error) throw error;
@@ -1008,19 +1191,22 @@ async function loadCloud() {
   if (pr.error) throw pr.error;
   people = {}; pr.data.forEach(p => people[p.id] = p);
   if (me && people[me.id]) me = people[me.id];
-  // keep rows this person is still typing that the server does not have yet
-  pending.forEach(i => { if (i.row && fresh[i.key] && !fresh[i.key].some(r => r._id === i.row._id)) fresh[i.key].push(i.row); });
+  // keep what this person changed but did not save yet (their version wins until they save or throw it away)
+  pending.forEach(i => {
+    if (i.row && fresh[i.key]) { const j = fresh[i.key].findIndex(r => r._id === i.row._id); if (j >= 0) fresh[i.key][j] = i.row; else fresh[i.key].push(i.row); }
+    if (i.setting && S && S[i.setting]) fresh[i.setting] = S[i.setting];
+  });
   S = fresh;
   if (!S.machines.length) {
     S.machines = EXAMPLE.machines.map(m => newRow('machines', Object.assign({}, m)));
-    if (isOwner()) S.machines.forEach(m => saveRow('machines', m));
+    if (isOwner()) { S.machines.forEach(m => saveRow('machines', m)); flush(); }
   }
   lastLoad = Date.now();
 }
 let lastLoad = 0, reloading = null;
 function reloadCloud() {
   if (!CLOUD || !me || reloading) return reloading;
-  reloading = (async () => { try { if (pending.size) await flush(); await loadCloud(); liveRender(); } catch (e) { setSync('error'); } finally { reloading = null; } })();
+  reloading = (async () => { try { await loadCloud(); liveRender(); } catch (e) { setSync('error'); } finally { reloading = null; } })();
   return reloading;
 }
 
@@ -1038,7 +1224,7 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'entries' }, p => {
       if (p.eventType === 'DELETE') {
         const id = p.old && p.old.id;
-        Object.keys(SHEETS).forEach(k => { const i = S[k].findIndex(r => r._id === id); if (i >= 0) S[k].splice(i, 1); });
+        DATA_KEYS().forEach(k => { const i = S[k].findIndex(r => r._id === id); if (i >= 0) S[k].splice(i, 1); });
       } else {
         const e = p.new;
         if (!e || !S[e.sheet] || pending.has(e.id)) return;
@@ -1063,7 +1249,7 @@ document.addEventListener('visibilitychange', () => { if (CLOUD && me && documen
 
 async function importData(d, label) {
   if (!isOwner()) return;
-  const sheets = Object.keys(SHEETS).filter(k => Array.isArray(d[k]) && d[k].length);
+  const sheets = DATA_KEYS().filter(k => Array.isArray(d[k]) && d[k].length);
   const count = sum(sheets.filter(k => k !== 'machines'), k => d[k].length);
   if (!confirm(`Upload ${count} rows from ${label} to the online database? Rows already online stay as they are, so do this only once.`)) return;
   sheets.forEach(k => {
@@ -1151,30 +1337,47 @@ function boot() {
 
 // ================= Router =================
 const label = {};
-NAV.forEach(n => n.children ? n.children.forEach(c => label[c.id] = [n.label, c.label]) : label[n.id] = [null, n.label]);
-const openGroups = new Set();
+NAV.forEach(n => n.pages.forEach(([id, t]) => label[id] = [n.pages.length > 1 ? n.label : null, t, n]));
+const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : id === 'salaries' ? isOwner() : true;
 function renderNav(active) {
-  document.getElementById('nav').innerHTML = NAV.map((n, gi) => {
-    if (!n.children) return `<a class="nav-item ${active === n.id ? 'active' : ''}" href="#${n.id}">${svg(I[n.icon])}${n.label}</a>`;
-    const open = openGroups.has(gi);
-    const kids = n.children.filter(c => pageAllowed(c.id));
-    if (!kids.length) return '';
-    return `<div class="nav-group ${open ? 'open' : ''}"><button data-group="${gi}" aria-expanded="${open}">${svg(I[n.icon])}${n.label}${svg(I.chev, 'chev')}</button>
-      <div class="sub">${kids.map(c => `<a href="#${c.id}" class="${active === c.id ? 'active' : ''}">${c.label}</a>`).join('')}</div></div>`;
+  const cur = label[active] && label[active][2];
+  document.getElementById('nav').innerHTML = NAV.map(n => {
+    const first = n.pages.find(([id]) => pageAllowed(id));
+    if (!first) return '';
+    return `<a class="nav-item ${n === cur ? 'active' : ''}" href="#${first[0]}">${svg(I[n.icon])}${n.label}</a>`;
   }).join('');
 }
-const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : id === 'salaries' ? isOwner() : true;
-function currentId() { const h = location.hash.slice(1); return V[h] && pageAllowed(h) ? h : 'dashboard'; }
+function tabsHtml(id) {
+  const n = label[id][2], pages = n.pages.filter(([p]) => pageAllowed(p));
+  if (pages.length < 2) return '';
+  return `<nav class="tabs" aria-label="${esc(n.label)}">${pages.map(([p, t]) => `<a href="#${p}" class="${p === id ? 'active' : ''}"${p === id ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
+}
+function currentId() { const h = location.hash.slice(1); return V[h] && label[h] && pageAllowed(h) ? h : 'dashboard'; }
+let shownId = null;
 function route(keepScroll) {
   const id = currentId();
-  NAV.forEach((n, gi) => { if (n.children && n.children.some(c => c.id === id)) openGroups.add(gi); });
+  shownId = id;
   renderNav(id);
   const [grp, name] = label[id];
   document.getElementById('crumb').innerHTML = grp ? `${grp} / <b>${name}</b>` : `<b>${name}</b>`;
-  document.getElementById('view').innerHTML = V[id]();
+  document.getElementById('view').innerHTML = tabsHtml(id) + V[id]();
   document.querySelectorAll('#view [id^="sheet-"]').forEach(h => mountSheet(h.id.slice(6)));
+  renderMilkDay(); renderMilkStock(); renderMilkSummary(); renderMilkDays();
+  updateSaveUi();
   document.getElementById('app').classList.remove('menu-open');
   if (!keepScroll) window.scrollTo(0, 0);
+}
+// Leaving a page with changes that are not saved: ask first.
+let routing = false;
+async function onHashChange() {
+  if (routing) return;
+  if (dirty && shownId && location.hash.slice(1) !== shownId) {
+    const target = location.hash;
+    if (confirm('You have changes that are not saved yet.\n\nOK = Save them now\nCancel = Throw them away')) { if (!(await saveAll())) { routing = true; location.hash = shownId; routing = false; return; } }
+    else await discardChanges();
+    if (location.hash !== target) { routing = true; location.hash = target; routing = false; }
+  }
+  route();
 }
 
 let toastTimer;
@@ -1188,19 +1391,31 @@ function onCellChange(e) {
     const key = table.dataset.sheet;
     const row = S[key][+t.dataset.r];
     const col = SHEETS[key].cols.find(c => c.k === t.dataset.k);
-    if (!canEdit(key, row)) return;
-    row[t.dataset.k] = col.t === 'num' ? (t.value.trim() === '' ? '' : num(t.value)) : t.value;
+    if (!row || !canEdit(key, row)) return;
+    const v = col.t === 'num' ? (t.value.trim() === '' ? '' : num(t.value)) : t.value;
+    if (row[t.dataset.k] === v) return;
+    row[t.dataset.k] = v;
     saveRow(key, row);
     refreshSheet(key);
     return;
   }
-  if (t.dataset.set) { if (!isOwner()) return; S.settings[t.dataset.set] = num(t.value); saveSetting('settings'); return; }
-  if (t.dataset.start) { if (!isOwner()) return; S.start[t.dataset.start] = t.dataset.start === 'date' ? t.value : num(t.value); saveSetting('start'); renderStartNow(); return; }
+  if (t.dataset.set) { if (!isOwner() || S.settings[t.dataset.set] === num(t.value)) return; S.settings[t.dataset.set] = num(t.value); saveSetting('settings'); return; }
+  if (t.dataset.start) { const v = t.dataset.start === 'date' ? t.value : num(t.value); if (!isOwner() || S.start[t.dataset.start] === v) return; S.start[t.dataset.start] = v; saveSetting('start'); renderStartNow(); return; }
   if (t.dataset.person && e.type === 'change') { updatePerson(t); return; }
+  if (t.dataset.dayinp && e.type === 'change' && t.value) { if (t.dataset.dayinp === 'milk') milkDay = t.value; else repDay = t.value; route(true); return; }
+  if (t.dataset.mm !== undefined) {
+    const m = S.machines[+t.dataset.mm]; if (!m) return;
+    let r = milkRowFor(milkDay, m.no);
+    if (!r) { if (!canAdd('machineMilk') || t.value.trim() === '') return; r = newRow('machineMilk', { date: milkDay, machine: m.no, added: '', back: '' }); S.machineMilk.push(r); }
+    const v = t.value.trim() === '' ? '' : num(t.value);
+    if (!canEdit('machineMilk', r) || r[t.dataset.mk] === v) return;
+    r[t.dataset.mk] = v;
+    saveRow('machineMilk', r); updateMilkDay(); return;
+  }
   if (t.id === 'monthSel') { selMonth = t.value; route(); }
   if (t.id === 'periodSel') { selPeriod[t.dataset.kind] = t.value; route(); }
 }
-document.addEventListener('input', e => { if (e.target.closest('table.sheet') || e.target.dataset.set || e.target.dataset.start) onCellChange(e); });
+document.addEventListener('input', e => { if (e.target.closest('table.sheet') || e.target.dataset.set || e.target.dataset.start || e.target.dataset.mm !== undefined) onCellChange(e); });
 document.addEventListener('change', onCellChange);
 document.addEventListener('change', e => {
   if (e.target.id !== 'restoreFile' || !e.target.files[0]) return;
@@ -1237,9 +1452,13 @@ document.addEventListener('click', e => {
   if (g) { const i = +g.dataset.group; openGroups.has(i) ? openGroups.delete(i) : openGroups.add(i); renderNav(currentId()); return; }
   const add = e.target.closest('[data-add]');
   if (add) { addRow(add.dataset.add); return; }
-  if (e.target.closest('[data-add-day]')) {
-    const first = S.machineMilk.length;
-    machineNos().forEach(no => { const row = newRow('machineMilk', { date: todayStr(), machine: no, added: '', used: '', left: '' }); S.machineMilk.push(row); saveRow('machineMilk', row); }); mountSheet('machineMilk', { r: first, k: 'added' }); toast(`${machineNos().length} rows added for today`); return;
+  if (e.target.closest('[data-save]')) { saveAll().then(() => route(true)); return; }
+  const day = e.target.closest('[data-day]');
+  if (day) {
+    const kind = day.dataset.day, cur = kind === 'milk' ? milkDay : repDay;
+    const next = day.dataset.goto || (+day.dataset.step === 0 ? todayStr() : shiftDay(cur, +day.dataset.step));
+    if (kind === 'milk') milkDay = next; else repDay = next;
+    route(true); return;
   }
   const del = e.target.closest('[data-del]');
   if (del) { const key = del.closest('table.sheet').dataset.sheet; const row = S[key][+del.dataset.del]; if (!row || !canEdit(key, row)) return; S[key].splice(+del.dataset.del, 1); removeRow(key, row); mountSheet(key); toast('Row deleted'); return; }
@@ -1258,7 +1477,7 @@ document.addEventListener('click', e => {
 });
 document.getElementById('menuBtn').addEventListener('click', () => document.getElementById('app').classList.add('menu-open'));
 document.getElementById('scrim').addEventListener('click', () => document.getElementById('app').classList.remove('menu-open'));
-window.addEventListener('hashchange', () => route());
+window.addEventListener('hashchange', onHashChange);
 boot();
 </script>
 
