@@ -291,7 +291,7 @@ const svg = (p, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none
 const NAV = [
   { label: 'Overview', icon: 'home', pages: [['dashboard', 'Overview']] },
   { label: 'Money in', icon: 'in', pages: [['sales', 'Sales']] },
-  { label: 'Money out', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Salaries']] },
+  { label: 'Expenses & employees', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Employees & salaries']] },
   { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
   { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock'], ['saved', 'Saved reports']] },
@@ -1104,7 +1104,7 @@ function renderMilkStock() {
   ], [...st.moves].reverse());
 }
 
-V.salaries = () => head('Salaries', 'Monthly salary and days off per employee. When a salary is marked "Paid", it is taken off the cash on the "Paid on" date.') + sheetBlock('salaries', 'Add employee');
+V.salaries = () => head('Employees & salaries', 'Every employee: job, monthly salary and days off. When a salary is marked "Paid", it is taken off the cash on the "Paid on" date.') + sheetBlock('salaries', 'Add employee');
 
 V.advances = () => head('Advances given', 'Money paid to a customer before they bring minerals. It is taken off the cash now, and off what they get the next time they bring minerals.') + sheetBlock('advances', 'Add advance');
 
