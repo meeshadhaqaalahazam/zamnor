@@ -250,6 +250,7 @@ details.det > summary .note { font-family: var(--f-body); font-weight: 400; }
 .qprev .adv { font-family: var(--f-body); font-size: 14px; }
 .qactions { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .qmsg { color: var(--out); font-size: 13px; font-weight: 600; }
+#todayKpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 900px) { #todayGrid { grid-template-columns: 1fr !important; } }
 @media (max-width: 600px) { #todayKpis { grid-template-columns: 1fr 1fr; gap: 10px; } #todayKpis .kpi { padding: 12px; } #todayKpis .value { font-size: 19px; } .qform { grid-template-columns: 1fr 1fr; } .qform label:has(input[type=date]), .qform label:has([data-q=customer]), .qform label:has([data-q=desc]), .qform label:has([data-q=note]), .qform label:has([data-q=buyer]), .qform label:has([data-q=from]) { grid-column: 1 / -1; } }
 .oldtools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -313,8 +314,7 @@ const I = {
 const svg = (p, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 // Flat menu: one line per area. The pages of an area are tabs at the top of the page.
 const NAV = [
-  { label: 'Today', icon: 'flag', pages: [['today', 'Today']] },
-  { label: 'Overview', icon: 'home', pages: [['dashboard', 'Overview']] },
+  { label: 'Today', icon: 'home', pages: [['today', 'Today']] },
   { label: 'Expenses & employees', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Employees & salaries']] },
   { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances'], ['sales', 'Minerals sold'], ['cashIn', 'Other money in']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
@@ -1517,12 +1517,14 @@ V.today = () => {
   const top = customerNames().map(n => ({ name: n, owe: bal[norm(n)] || 0 })).filter(c => c.owe > 0).sort((a, b) => b.owe - a.owe).slice(0, 8);
   const btns = Object.entries(QUICK).filter(([, q]) => canAdd(q.key)).map(([t, q]) =>
     `<button class="qbtn ${q.cls}${qType === t ? ' on' : ''}" data-quick="${t}"><b>+ ${q.b}</b><span>${q.s}</span></button>`).join('');
-  return head('Today', dlong(D) + '. Press a button, fill in 2–4 boxes and Save. Advances are taken off automatically.') + `
+  return head('Today', dlong(D) + '. Press a button, fill in 2–4 boxes and Save. Advances are taken off automatically. The whole month: Reports → Monthly.') + `
   <div class="grid g-kpi" id="todayKpis">
     ${kpiLink('#cash', 'Cash in hand', K0(cash.now), 'Count the cash to check', cash.now < 0 ? 'c-out' : '')}
     ${kpiLink('#balances', 'Customers owe us', K0(owe), 'Open advances')}
-    <div class="card kpi"><span class="label">Money in today</span><span class="value c-in">+ ${K0(inn)}</span></div>
-    <div class="card kpi"><span class="label">Money out today</span><span class="value c-out">− ${K0(out)}</span></div>
+    ${kpiLink('#stock', 'Minerals in stock', G(stockMoves().now), 'After every sale')}
+    ${kpiLink('#milk', 'Milk in stock', G(milkMoves().now), 'After what came back from the machines')}
+    ${kpiLink('#report-day', 'Money in today', '+ ' + K0(inn), 'Daily report', 'c-in')}
+    ${kpiLink('#report-day', 'Money out today', '− ' + K0(out), 'Daily report', 'c-out')}
   </div>
   <div class="card"><h2>Add</h2><div class="qbtns">${btns}</div></div>
   ${qFormHtml()}
