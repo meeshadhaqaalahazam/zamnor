@@ -230,6 +230,30 @@ details.det > summary .note { font-family: var(--f-body); font-weight: 400; }
 .user-box { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
 .user-box .btn { padding: 5px 10px; font-size: 12.5px; }
 .test-pill.ok { background: var(--in-soft); color: var(--in); } .test-pill.bad { background: var(--out-soft); color: var(--out); }
+/* Today: quick entry */
+.qbtns { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+.qbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 14px 12px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 3px; font: inherit; color: inherit; }
+.qbtn b { font-family: var(--f-display); font-size: 15px; }
+.qbtn span { font-size: 12px; color: var(--muted); }
+.qbtn.in { border-left: 4px solid var(--in); } .qbtn.out { border-left: 4px solid var(--out); }
+.qbtn:hover, .qbtn:focus-visible { border-color: var(--accent); outline: none; }
+.qbtn.on { background: var(--accent-soft); border-color: var(--accent); }
+.qform { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+.qform label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 500; min-width: 0; }
+.qform input, .qform select { width: 100%; min-width: 0; box-sizing: border-box; }
+.qform input, .qform select { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 10px 11px; font: inherit; font-size: 15px; }
+.qform input:focus, .qform select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.qprev { margin-top: 14px; border-radius: 10px; background: var(--calc); border: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.qprev .ln { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+.qprev .ln > span:last-child { font-family: var(--f-mono); white-space: nowrap; }
+.qprev .ln.big { font-size: 17px; font-weight: 600; border-top: 1px solid var(--line); padding-top: 6px; }
+.qprev .adv { font-family: var(--f-body); font-size: 14px; }
+.qactions { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.qmsg { color: var(--out); font-size: 13px; font-weight: 600; }
+@media (max-width: 900px) { #todayGrid { grid-template-columns: 1fr !important; } }
+@media (max-width: 600px) { #todayKpis { grid-template-columns: 1fr 1fr; gap: 10px; } #todayKpis .kpi { padding: 12px; } #todayKpis .value { font-size: 19px; } .qform { grid-template-columns: 1fr 1fr; } .qform label:has(input[type=date]), .qform label:has([data-q=customer]), .qform label:has([data-q=desc]), .qform label:has([data-q=note]), .qform label:has([data-q=buyer]), .qform label:has([data-q=from]) { grid-column: 1 / -1; } }
+.oldtools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.oldtools input, .oldtools select { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 7px 10px; font: inherit; }
 @media (max-width: 760px) { .user-box .who { display: none; } .test-pill.bad { display: inline-block; } }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -267,7 +291,7 @@ const CLOUD = !!(SUPABASE_URL && SUPABASE_KEY);
 const sb = CLOUD && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 let me = null, people = {};
 const isOwner = () => !CLOUD || (me && me.role === 'owner');
-const STAFF_SHEETS = new Set(['sales', 'expenses', 'intake', 'advances', 'milkBought', 'machineMilk', 'reports']);
+const STAFF_SHEETS = new Set(['sales', 'expenses', 'intake', 'advances', 'milkBought', 'machineMilk', 'reports', 'cashIn']);
 const canAdd = key => isOwner() || STAFF_SHEETS.has(key);
 const canEdit = (key, row) => isOwner() || (STAFF_SHEETS.has(key) && me && row._by === me.id);
 const personName = id => { const p = people[id]; return p ? (p.name || String(p.email || '').split('@')[0]) : ''; };
@@ -289,12 +313,12 @@ const I = {
 const svg = (p, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 // Flat menu: one line per area. The pages of an area are tabs at the top of the page.
 const NAV = [
+  { label: 'Today', icon: 'flag', pages: [['today', 'Today']] },
   { label: 'Overview', icon: 'home', pages: [['dashboard', 'Overview']] },
-  { label: 'Money in', icon: 'in', pages: [['sales', 'Sales']] },
   { label: 'Expenses & employees', icon: 'out', pages: [['expenses', 'Daily expenses'], ['salaries', 'Employees & salaries']] },
-  { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances']] },
+  { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances'], ['sales', 'Minerals sold'], ['cashIn', 'Other money in']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
-  { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock'], ['saved', 'Saved reports']] },
+  { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['cash', 'Cash book'], ['stock', 'Minerals stock'], ['saved', 'Saved reports'], ['oldbook', 'Old cash book']] },
   { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point & counts'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
 ];
 
@@ -312,7 +336,9 @@ const EXAMPLE = {
   machineMilk: [],
   salaries: [],
   reports: [],
-  counts: []
+  counts: [],
+  cashIn: [],
+  oldbook: []
 };
 
 const STORE_KEY = 'somzam-live';
@@ -350,11 +376,12 @@ const lostText = v => v > 0 ? G(v) : v < 0 ? '+' + G(-v) + ' extra' : '0 g';
 // ================= Calculations =================
 // Minerals brought in: value = grams x 1400; minus open advance, transport, machine cost (750) and private payment.
 // If the result is below zero, the rest stays as an advance the customer still owes.
-function deriveIntake() {
+function deriveIntake(upTo) {
+  const ok = d => !upTo || !d || d <= upTo;
   const events = [];
   S.startAdv.forEach(a => events.push({ date: '', kind: 0, a }));
-  S.advances.forEach(a => events.push({ date: a.date || '', kind: 0, a }));
-  S.intake.forEach((r, i) => events.push({ date: r.date || '', kind: 1, r, i }));
+  S.advances.forEach(a => { if (ok(a.date)) events.push({ date: a.date || '', kind: 0, a }); });
+  S.intake.forEach((r, i) => { if (ok(r.date)) events.push({ date: r.date || '', kind: 1, r, i }); });
   events.sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind);
   const bal = {}, out = [];
   events.forEach(e => {
@@ -365,7 +392,7 @@ function deriveIntake() {
     const tr = num(e.r.transport), mc = num(e.r.mc), pv = num(e.r.priv);
     const pay = value - adv - tr - mc - pv;
     bal[c] = pay < 0 ? -pay : 0;
-    out[e.i] = { value, adv, pay, cashOut: Math.max(0, pay) + tr + pv };
+    out[e.i] = { value, adv, pay, left: bal[c], cashOut: Math.max(0, pay) + tr + pv };
   });
   return { rows: out, bal };
 }
@@ -447,6 +474,7 @@ function milkMoves() {
 function cashMoves() {
   const d = deriveIntake().rows, mv = [];
   S.sales.forEach(r => { const v = num(r.grams) * num(r.price); if (r.status === 'Paid' && v) mv.push({ date: r.date, what: 'Sale paid', who: r.buyer, inn: v, out: 0 }); });
+  S.cashIn.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: 'Other money in', who: [r.from, r.note].filter(Boolean).join(' · '), inn: num(r.amount), out: 0 }); });
   S.intake.forEach((r, i) => { const x = d[i]; if (x && x.cashOut) mv.push({ date: r.date, what: 'Minerals bought', who: r.customer, inn: 0, out: x.cashOut }); });
   S.advances.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: 'Advance given', who: r.customer, inn: 0, out: num(r.amount) }); });
   S.expenses.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: r.category || 'Expense', who: r.desc, inn: 0, out: num(r.amount) }); });
@@ -464,29 +492,41 @@ function money(inPeriod, withSalaries) {
   const expenses = sum(S.expenses.filter(r => inPeriod(r.date)), r => num(r.amount));
   const milk = sum(S.milkBought.filter(r => inPeriod(r.date)), r => num(r.amount));
   const salaries = withSalaries ? sum(S.salaries, r => num(r.salary)) : 0;
+  const other = sum(S.cashIn.filter(r => inPeriod(r.date)), r => num(r.amount));
   const out = minerals + advances + expenses + milk + salaries;
-  return { sales, minerals, advances, expenses, milk, salaries, out, net: sales - out };
+  return { sales, other, inn: sales + other, minerals, advances, expenses, milk, salaries, out, net: sales + other - out };
 }
-const allMonths = () => [...new Set([...S.sales, ...S.intake, ...S.advances, ...S.expenses, ...S.milkBought, ...S.machineMilk].map(r => String(r.date || '').slice(0, 7)).filter(Boolean))].sort();
+const allMonths = () => [...new Set([...S.sales, ...S.cashIn, ...S.intake, ...S.advances, ...S.expenses, ...S.milkBought, ...S.machineMilk].map(r => String(r.date || '').slice(0, 7)).filter(Boolean))].sort();
 
 // ================= Spreadsheet engine =================
+const EXP_CATS = ['Food', 'Fuel', 'Gas', 'Transport', 'Machine repair', 'Staff advance', 'Other'];
 const machineNos = () => S.machines.map(m => m.no).filter(Boolean);
 const SHEETS = {
   sales: {
     cols: [
       { k: 'date', h: 'Date', t: 'date', w: 150 },
-      { k: 'buyer', h: 'Sold to (company)', t: 'text', list: 'l-buyers', w: 230 },
+      { k: 'buyer', h: 'Sold to (name)', t: 'text', list: 'l-buyers', w: 230 },
       { k: 'grams', h: 'Minerals (g)', t: 'num', w: 110, total: 'g' },
       { k: 'price', h: 'Price per g (K)', t: 'num', w: 130 },
       { k: 'total', h: 'Total (K)', t: 'calc', f: 'K', strong: 1, total: 'K', w: 150 },
-      { k: 'status', h: 'Paid?', t: 'select', opts: ['Paid', 'Not paid yet'], w: 140 }
+      { k: 'status', h: 'Paid?', t: 'select', opts: ['Paid', 'Not paid yet'], w: 140 },
+      { k: 'note', h: 'Note', t: 'text', w: 200 }
     ],
-    blank: () => ({ date: todayStr(), buyer: '', grams: '', price: S.settings.sellPrice, status: 'Not paid yet' })
+    blank: () => ({ date: todayStr(), buyer: '', grams: '', price: S.settings.sellPrice, status: 'Not paid yet', note: '' })
+  },
+  cashIn: {
+    cols: [
+      { k: 'date', h: 'Date', t: 'date', w: 150 },
+      { k: 'from', h: 'From (who / where)', t: 'text', list: 'l-cashfrom', w: 230 },
+      { k: 'amount', h: 'Amount (K)', t: 'num', w: 130, total: 'K' },
+      { k: 'note', h: 'Note', t: 'text', w: 240 }
+    ],
+    blank: () => ({ date: todayStr(), from: '', amount: '', note: '' })
   },
   expenses: {
     cols: [
       { k: 'date', h: 'Date', t: 'date', w: 150 },
-      { k: 'category', h: 'Category', t: 'select', opts: ['Food', 'Fuel', 'Gas', 'Transport', 'Machine repair', 'Other'], w: 150 },
+      { k: 'category', h: 'Category', t: 'select', opts: EXP_CATS, w: 150 },
       { k: 'desc', h: 'What was it for', t: 'text', w: 260 },
       { k: 'by', h: 'Paid by', t: 'text', list: 'l-staff', w: 160 },
       { k: 'amount', h: 'Amount (K)', t: 'num', w: 130, total: 'K' }
@@ -517,7 +557,7 @@ const SHEETS = {
   advances: {
     cols: [
       { k: 'date', h: 'Date', t: 'date', w: 150 },
-      { k: 'customer', h: 'Customer (company)', t: 'text', list: 'l-customers', w: 230 },
+      { k: 'customer', h: 'Customer name', t: 'text', list: 'l-customers', w: 230 },
       { k: 'amount', h: 'Advance (K)', t: 'num', w: 130, total: 'K' },
       { k: 'note', h: 'Note', t: 'text', w: 220 }
     ],
@@ -525,7 +565,7 @@ const SHEETS = {
   },
   startAdv: {
     cols: [
-      { k: 'customer', h: 'Customer (company)', t: 'text', list: 'l-customers', w: 240 },
+      { k: 'customer', h: 'Customer name', t: 'text', list: 'l-customers', w: 240 },
       { k: 'amount', h: 'Still owes us (K)', t: 'num', w: 150, total: 'K' },
       { k: 'note', h: 'Note', t: 'text', w: 220 }
     ],
@@ -535,15 +575,16 @@ const SHEETS = {
   intake: {
     cols: [
       { k: 'date', h: 'Date', t: 'date', w: 145 },
-      { k: 'customer', h: 'Customer (company)', t: 'text', list: 'l-customers', w: 200 },
+      { k: 'customer', h: 'Customer name', t: 'text', list: 'l-customers', w: 200 },
       { k: 'grams', h: 'Minerals (g)', t: 'num', w: 105, total: 'g' },
       { k: 'price', h: 'Price per g (K)', t: 'num', w: 115 },
       { k: 'value', h: 'Minerals value', t: 'calc', f: 'K', total: 'K', w: 135 },
-      { k: 'adv', h: '− Advance before', t: 'calc', f: 'K', w: 135 },
+      { k: 'adv', h: '− Open advance (auto)', t: 'calc', f: 'K', w: 165 },
       { k: 'transport', h: '− Transport', t: 'num', w: 105, total: 'K' },
       { k: 'mc', h: '− Machine cost', t: 'num', w: 120, total: 'K' },
       { k: 'priv', h: '− Private payment', t: 'num', w: 135, total: 'K' },
-      { k: 'pay', h: 'Pay to customer', t: 'calc', f: 'pay', total: 'pay', w: 170 }
+      { k: 'pay', h: 'Pay to customer', t: 'calc', f: 'pay', total: 'pay', w: 170 },
+      { k: 'left', h: 'Advance left after', t: 'calc', f: 'K', w: 150 }
     ],
     blank: () => ({ date: todayStr(), customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '' })
   },
@@ -573,14 +614,14 @@ const SHEETS = {
 };
 const LETTERS = 'ABCDEFGHIJKLMNOP';
 // Every list stored online (machineMilk has its own day form, not a sheet).
-const DATA_KEYS = () => [...Object.keys(SHEETS), 'machineMilk', 'reports'];
+const DATA_KEYS = () => [...Object.keys(SHEETS), 'machineMilk', 'reports', 'oldbook'];
 
 function fmtCell(f, v) {
   if (v === undefined || v === null) return '';
   if (f === 'K') return K(v);
   if (f === 'g') return G(v);
   if (f === 'n') return String(Math.round(v * 100) / 100);
-  if (f === 'pay') return v < 0 ? 'Still owes ' + K(-v) : K(v);
+  if (f === 'pay') return v < 0 ? 'K 0.00 (all off advance)' : K(v);
   if (f === 'lost') return lostText(v);
   if (f === 'dK' || f === 'dG') { const t = f === 'dK' ? K0 : G; return Math.abs(v) < 0.005 ? 'matches' : (v < 0 ? 'short ' : '+ ') + t(Math.abs(v)); }
   return esc(v);
@@ -662,7 +703,8 @@ function renderLists() {
     dl('l-customers', [...S.startAdv.map(r => r.customer), ...S.advances.map(r => r.customer), ...S.intake.map(r => r.customer)]) +
     dl('l-buyers', S.sales.map(r => r.buyer)) +
     dl('l-milkfrom', S.milkBought.map(r => r.from)) +
-    dl('l-staff', S.salaries.map(r => r.name));
+    dl('l-cashfrom', S.cashIn.map(r => r.from)) +
+    dl('l-staff', [...S.salaries.map(r => r.name), ...S.expenses.filter(r => r.category === 'Staff advance').map(r => r.desc)]);
 }
 
 // ================= Charts =================
@@ -723,7 +765,7 @@ V.dashboard = () => {
   const lastDate = [...S.sales, ...S.expenses, ...S.intake].map(r => r.date).filter(Boolean).sort().pop() || todayStr();
   let w = monday(lastDate);
   for (let i = 0; i < 8; i++) { weeks.unshift(w); const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 7); w = d.toISOString().slice(0, 10); }
-  const wk = weeks.map(ws => { const x = money(d => d && monday(d) === ws, false); return { label: dshort(ws), inn: x.sales, out: x.out }; });
+  const wk = weeks.map(ws => { const x = money(d => d && monday(d) === ws, false); return { label: dshort(ws), inn: x.inn, out: x.out }; });
 
   return head('Overview', 'What we have now, and what came in and went out this month. Click a block to see the details.',
     `<label class="note" for="monthSel">Month</label><select class="btn" id="monthSel">${months.map(x => `<option value="${x}"${x === selMonth ? ' selected' : ''}>${monthName(x)}</option>`).join('')}</select>${saveReportBtn()}`) + `
@@ -733,10 +775,11 @@ V.dashboard = () => {
   <div class="grid g-2e">
     <a class="card big in" href="#sales">
       <div class="top"><span class="ic">${svg(I.in)}</span><span class="title">Money in</span><span class="open">Open sales →</span></div>
-      <div class="amount">${K0(m.sales)}</div>
+      <div class="amount">${K0(m.inn)}</div>
       <div class="lines">
-        <div class="line"><span>Mineral sales, paid</span><span class="v">${K0(paid)}</span><div class="track"><div class="fill in" style="width:${m.sales ? paid / m.sales * 100 : 0}%"></div></div></div>
-        <div class="line"><span>Mineral sales, not paid yet</span><span class="v">${K0(unpaid)}</span><div class="track"><div class="fill" style="width:${m.sales ? unpaid / m.sales * 100 : 0}%"></div></div></div>
+        <div class="line"><span>Mineral sales, paid</span><span class="v">${K0(paid)}</span><div class="track"><div class="fill in" style="width:${m.inn ? paid / m.inn * 100 : 0}%"></div></div></div>
+        <div class="line"><span>Mineral sales, not paid yet</span><span class="v">${K0(unpaid)}</span><div class="track"><div class="fill" style="width:${m.inn ? unpaid / m.inn * 100 : 0}%"></div></div></div>
+        <div class="line"><span>Other money in</span><span class="v">${K0(m.other)}</span><div class="track"><div class="fill in" style="width:${m.inn ? m.other / m.inn * 100 : 0}%"></div></div></div>
         <div class="note">${salesRows.length} sale${salesRows.length === 1 ? '' : 's'} · ${G(sum(salesRows, r => num(r.grams)))} sold</div>
       </div>
     </a>
@@ -774,10 +817,10 @@ function renderStartNow() { const el = document.getElementById('startNow'); if (
 V.cash = () => {
   const c = cashMoves();
   const inn = sum(c.moves.filter(m => !m.count), m => m.inn), out = sum(c.moves.filter(m => !m.count), m => m.out);
-  return head('Cash book', 'Cash in hand. It starts from the cash on the Starting point and changes with every paid sale, payment to customers, advance, expense, milk purchase and paid salary. Nothing to type here.', saveReportBtn()) + `
+  return head('Cash book', 'Cash in hand. It starts from the cash on the Starting point and changes with every paid sale, other money in, payment to customers, advance, expense, milk purchase and paid salary. Nothing to type here.', saveReportBtn()) + `
   <div class="grid g-kpi">
     <div class="card kpi"><span class="label">Cash in hand now</span><span class="value ${c.now < 0 ? 'c-out' : ''}">${K0(c.now)}</span><span class="note">Count the cash to check</span></div>
-    <div class="card kpi"><span class="label">Cash in</span><span class="value c-in">+ ${K0(inn)}</span><span class="note">Sales marked "Paid"</span></div>
+    <div class="card kpi"><span class="label">Cash in</span><span class="value c-in">+ ${K0(inn)}</span><span class="note">Paid sales + other money in</span></div>
     <div class="card kpi"><span class="label">Cash out</span><span class="value c-out">− ${K0(out)}</span></div>
     ${kpiLink('#start', 'Starting cash', K0(num(S.start.cash)), 'On ' + (dshort(S.start.date) || 'start date') + ' · change on Starting point')}
   </div>
@@ -799,6 +842,9 @@ const tblIntake = (xs, withDate) => xs.length ? dataTable([
   { h: 'Advance off', num: 1, f: x => K0(x.d.adv || 0) }, { h: 'Transport', num: 1, f: x => K0(num(x.r.transport)) }, { h: 'Machine cost', num: 1, f: x => K0(num(x.r.mc)) },
   { h: 'Private', num: 1, f: x => K0(num(x.r.priv)) }, { h: 'Paid to customer', num: 1, f: x => (x.d.pay || 0) < 0 ? chip('Still owes ' + K0(-x.d.pay), 'out') : `<b>${K0(x.d.pay || 0)}</b>` }
 ], xs, [...(withDate ? [''] : []), 'Total', G(sum(xs, x => num(x.r.grams))), K0(sum(xs, x => x.d.value || 0)), K0(sum(xs, x => x.d.adv || 0)), K0(sum(xs, x => num(x.r.transport))), K0(sum(xs, x => num(x.r.mc))), K0(sum(xs, x => num(x.r.priv))), K0(sum(xs, x => Math.max(0, x.d.pay || 0)))]) : noneP('No customer brought minerals.');
+const tblCashIn = rs => rs.length ? dataTable([
+  { h: 'Date', f: r => dshort(r.date) }, { h: 'From', f: r => `<b>${esc(r.from)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Amount', num: 1, f: r => K0(num(r.amount)) }
+], rs, ['Total', '', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No other money in.');
 const tblAdvances = (rs, withDate) => rs.length ? dataTable([
   ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
   { h: 'Customer', f: r => `<b>${custLink(r.customer)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Advance', num: 1, f: r => K0(num(r.amount)) }
@@ -826,7 +872,7 @@ function periodReport(kind) {
   const keyOf = d => kind === 'week' ? monday(d) : String(d).slice(0, 7);
   const weekEnd = k => { const d = new Date(k + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 6); return d.toISOString().slice(0, 10); };
   const labelOf = k => kind === 'week' ? `Week ${dshort(k)} – ${dshort(weekEnd(k))}` : monthName(k);
-  const daily = [...S.sales, ...S.expenses, ...S.intake, ...S.advances, ...S.milkBought, ...S.machineMilk];
+  const daily = [...S.sales, ...S.cashIn, ...S.expenses, ...S.intake, ...S.advances, ...S.milkBought, ...S.machineMilk];
   const keys = [...new Set(daily.map(r => r.date).filter(Boolean).map(keyOf))].sort();
   if (!keys.length) return `<div class="card"><p class="note" style="margin:0">Nothing entered yet. As soon as the daily sheets have rows, this report fills itself.</p></div>`;
   const cash = cashMoves(), mm = deriveMachineMilk(), intakeD = deriveIntake().rows, stMoves = stockMoves().moves, mkMoves = milkMoves().moves;
@@ -856,7 +902,7 @@ function periodReport(kind) {
   const line = (t, v, max, cls, det) => `<div class="line${det ? ' clickable' : ''}"${det ? ` data-det="${det}" role="button" tabindex="0" title="Click to see every entry"` : ''}><span>${t}${det ? ' <span class="more">›</span>' : ''}</span><span class="v">${K0(v)}</span><div class="track"><div class="fill ${cls}" style="width:${max ? v / max * 100 : 0}%"></div></div></div>`;
   const outL = [['Paid for minerals (incl. transport, private)', c.minerals, 'intake'], ['Advances given', c.advances, 'advances'], ['Daily expenses', c.expenses, 'expenses'], ['Milk bought', c.milk, 'milk']].concat(kind === 'month' ? [['Salaries', c.salaries, 'salaries']] : []);
   const pIntake = S.intake.map((r, i) => ({ r, d: intakeD[i] || {} })).filter(x => c.inP(x.r.date)).sort((a, b) => byDate(a.r, b.r));
-  const pAdv = S.advances.filter(r => c.inP(r.date)).sort(byDate), pSales = S.sales.filter(r => c.inP(r.date)).sort(byDate);
+  const pAdv = S.advances.filter(r => c.inP(r.date)).sort(byDate), pSales = S.sales.filter(r => c.inP(r.date)).sort(byDate), pCashIn = S.cashIn.filter(r => c.inP(r.date)).sort(byDate);
   const pExp = S.expenses.filter(r => c.inP(r.date)).sort(byDate), pMilk = S.milkBought.filter(r => c.inP(r.date)).sort(byDate);
   const maxOut = Math.max(1, ...outL.map(l => l[1]));
   // breakdowns for the chosen period
@@ -875,8 +921,8 @@ function periodReport(kind) {
     <span class="hint">Everything below is added up from the daily sheets. Nothing to type here.</span></div>
   <div class="grid g-2e">
     <div class="card big in"><div class="top"><span class="ic">${svg(I.in)}</span><span class="title">Money in</span></div>
-      <div class="amount">${K0(c.sales)}</div>
-      <div class="lines">${line('Mineral sales, paid', c.paid, c.sales, 'in', 'sales')}${line('Mineral sales, not paid yet', c.sales - c.paid, c.sales, '', 'sales')}
+      <div class="amount">${K0(c.inn)}</div>
+      <div class="lines">${line('Mineral sales, paid', c.paid, c.inn, 'in', 'sales')}${line('Mineral sales, not paid yet', c.sales - c.paid, c.inn, '', 'sales')}${line('Other money in', c.other, c.inn, 'in', 'cashin')}
       <div class="note">${c.count} sale${c.count === 1 ? '' : 's'} · ${G(c.soldG)} sold</div></div></div>
     <div class="card big out"><div class="top"><span class="ic">${svg(I.out)}</span><span class="title">Money out</span></div>
       <div class="amount">${K0(c.out)}</div>
@@ -906,21 +952,75 @@ function periodReport(kind) {
   ${detBlock('intake', 'Minerals brought in by customers', pIntake.length, K0(sum(pIntake, x => Math.max(0, x.d.pay || 0))) + ' paid', tblIntake(pIntake, true))}
   ${detBlock('advances', 'Advances given', pAdv.length, K0(c.advances), tblAdvances(pAdv, true))}
   ${detBlock('sales', 'Sales', pSales.length, K0(c.sales), tblSales(pSales, true))}
+  ${detBlock('cashin', 'Other money in', pCashIn.length, K0(c.other), tblCashIn(pCashIn))}
   ${detBlock('expenses', 'Daily expenses', pExp.length, K0(c.expenses), tblExpenses(pExp, true))}
   ${detBlock('milk', 'Milk bought', pMilk.length, K0(c.milk), tblMilkBought(pMilk, true))}
   ${kind === 'month' && isOwner() ? detBlock('salaries', 'Salaries', S.salaries.length, K0(c.salaries), tblSalaries(S.salaries)) : ''}
-  <div class="card chart"><h2>All ${kind === 'week' ? 'weeks' : 'months'}</h2>${barChart((kind === 'week' ? rows.slice(-10) : rows).map(r => ({ label: r.short, inn: r.sales, out: r.out })), [{ k: 'inn', label: 'Money in', color: 'var(--in)' }, { k: 'out', label: kind === 'week' ? 'Money out (without salaries)' : 'Money out', color: 'var(--out)' }])}</div>
+  <div class="card chart"><h2>All ${kind === 'week' ? 'weeks' : 'months'}</h2>${barChart((kind === 'week' ? rows.slice(-10) : rows).map(r => ({ label: r.short, inn: r.inn, out: r.out })), [{ k: 'inn', label: 'Money in', color: 'var(--in)' }, { k: 'out', label: kind === 'week' ? 'Money out (without salaries)' : 'Money out', color: 'var(--out)' }])}</div>
   <div class="card">${dataTable([
     { h: kind === 'week' ? 'Week' : 'Month', f: r => r.k === c.k ? `<b>${r.label}</b>` : r.label },
     { h: 'Minerals in', num: 1, f: r => G(r.inG) }, { h: 'Minerals sold', num: 1, f: r => G(r.soldG) },
-    { h: 'Money in', num: 1, f: r => `<span class="c-in">${K0(r.sales)}</span>` }, { h: 'Money out', num: 1, f: r => `<span class="c-out">${K0(r.out)}</span>` },
+    { h: 'Money in', num: 1, f: r => `<span class="c-in">${K0(r.inn)}</span>` }, { h: 'Money out', num: 1, f: r => `<span class="c-out">${K0(r.out)}</span>` },
     { h: 'Result', num: 1, f: r => signedK(r.net) }, { h: 'Milk into machines', num: 1, f: r => G(r.milkUsed) }, { h: 'Milk lost', num: 1, f: r => lostText(r.milkLost) },
     { h: 'Cash at end', num: 1, f: r => `<b>${K0(r.cashEnd)}</b>` }
-  ], [...rows].reverse(), ['Total', G(sum(rows, r => r.inG)), G(sum(rows, r => r.soldG)), K0(sum(rows, r => r.sales)), K0(sum(rows, r => r.out)), signedK(sum(rows, r => r.net)), G(sum(rows, r => r.milkUsed)), lostText(sum(rows, r => r.milkLost)), ''])}
+  ], [...rows].reverse(), ['Total', G(sum(rows, r => r.inG)), G(sum(rows, r => r.soldG)), K0(sum(rows, r => r.inn)), K0(sum(rows, r => r.out)), signedK(sum(rows, r => r.net)), G(sum(rows, r => r.milkUsed)), lostText(sum(rows, r => r.milkLost)), ''])}
   ${kind === 'week' ? '<p class="note" style="margin:10px 0 0">Salaries are paid monthly, so they are in the monthly report only. Cash at end does include salaries marked "Paid".</p>' : ''}</div>`;
 }
 V['report-week'] = () => head('Weekly report', 'Monday to Sunday. Everything entered during the week, added up automatically.', saveReportBtn()) + periodReport('week');
 V['report-month'] = () => head('Monthly report', 'Everything entered during the month, added up automatically, including salaries.', saveReportBtn()) + periodReport('month');
+
+// ---- Balance of the day: morning → in → out → end of day, for everything that is counted ----
+function balanceOfDay(D) {
+  const morning = x => x.date && (x.date < D || (x.count && x.date === D));
+  const row = (label, start, moves, fmt, inNote, outNote, href) => {
+    const day = moves.moves.filter(x => x.date === D && !x.count);
+    const inn = sum(day, x => x.inn), out = sum(day, x => x.out);
+    const m = start + sum(moves.moves.filter(morning), x => x.inn - x.out);
+    const counted = moves.moves.some(x => x.count && x.date === D);
+    return { label, href, m, inn, out, end: m + inn - out, fmt, inNote, outNote, counted };
+  };
+  const rows = [
+    row('Cash (K)', num(S.start.cash), cashMoves(), K0, 'sales paid, other money in', 'customers, advances, expenses, milk, salaries', '#cash'),
+    row('Milk in stock (g)', num(S.start.milk), milkMoves(), G, 'bought + back from machines', 'into machines', '#milk'),
+    row('Minerals in stock (g)', num(S.start.minerals), stockMoves(), G, 'brought by customers', 'sold', '#stock')
+  ];
+  // customers: what they owe in the morning and at the end of the day
+  const owe = b => sum(Object.values(b), v => v);
+  const bM = deriveIntake(shiftDay(D, -1)).bal, bE = deriveIntake(D).bal;
+  const advToday = sum(S.advances.filter(a => a.date === D), a => num(a.amount));
+  const oM = owe(bM), oE = owe(bE);
+  rows.push({ label: 'Customers owe us (K)', href: '#balances', m: oM, inn: advToday, out: oM + advToday - oE, end: oE, fmt: K0, inNote: 'new advances', outNote: 'taken off when they brought minerals' });
+  const sign = (v, f, c) => v ? `<span class="${c}">${c === 'c-in' ? '+' : '−'} ${f(v)}</span>` : '<span class="note">0</span>';
+  // per machine and per customer, only what moved today
+  const mm = deriveMachineMilk();
+  const machines = S.machines.map(mc => {
+    const xs = S.machineMilk.map((r, i) => ({ r, d: mm.rows[i] || {} })).filter(x => x.r.date === D && norm(x.r.machine) === norm(mc.no));
+    return { no: mc.no, name: mc.name, inn: sum(xs, x => num(x.r.added)), out: sum(xs, x => x.d.back || 0), lost: sum(xs, x => x.d.lost || 0), any: xs.length, lostAll: mm.lost[norm(mc.no)] || 0 };
+  });
+  const names = {}; [...S.startAdv, ...S.advances, ...S.intake].forEach(r => { const n = String(r.customer || '').trim(); if (n) names[norm(n)] = n; });
+  const custs = Object.keys(names).map(k => ({ name: names[k], m: bM[k] || 0, e: bE[k] || 0,
+    adv: sum(S.advances.filter(a => a.date === D && norm(a.customer) === k), a => num(a.amount)),
+    g: sum(S.intake.filter(r => r.date === D && norm(r.customer) === k), r => num(r.grams)) })).filter(c => c.adv || c.g || c.m !== c.e);
+  return `<div class="card"><h2>Balance of the day</h2>${dataTable([
+      { h: '', f: r => `<b>${r.label}</b>` },
+      { h: 'Morning', num: 1, f: r => r.fmt(r.m) + (r.counted ? ' <span class="note">(counted)</span>' : '') },
+      { h: '+ In today', num: 1, f: r => sign(r.inn, r.fmt, 'c-in') }, { h: '− Out today', num: 1, f: r => sign(r.out, r.fmt, 'c-out') },
+      { h: '= End of day', num: 1, f: r => `<b class="${r.end < 0 ? 'c-out' : ''}">${r.fmt(r.end)}</b>` },
+      { h: 'What came in / went out', f: r => `<span class="note">in: ${r.inNote} · out: ${r.outNote}</span>` }
+    ], rows)}
+    <div class="grid g-2e" style="margin-top:16px">
+      <div style="min-width:0"><h2 style="font-size:14px">Milk per machine today</h2>${dataTable([
+        { h: 'Machine', f: r => `<b>${esc(r.no)}</b> ${esc(r.name)}` }, { h: 'In', num: 1, f: r => r.any ? G(r.inn) : '—' }, { h: 'Out', num: 1, f: r => r.any ? G(r.out) : '—' },
+        { h: 'Lost today', num: 1, f: r => r.any ? `<span class="${r.lost > 0 ? 'c-out' : ''}">${lostText(r.lost)}</span>` : '—' },
+        { h: 'Lost so far', num: 1, f: r => `<span class="${r.lostAll > 0 ? 'c-out' : ''}">${lostText(r.lostAll)}</span>` }
+      ], machines)}</div>
+      <div style="min-width:0"><h2 style="font-size:14px">Customers today</h2>${custs.length ? dataTable([
+        { h: 'Customer', f: c => `<b>${custLink(c.name)}</b>` }, { h: 'Owed morning', num: 1, f: c => K0(c.m) },
+        { h: 'Advance today', num: 1, f: c => c.adv ? '+ ' + K0(c.adv) : '' }, { h: 'Brought', num: 1, f: c => c.g ? G(c.g) : '' },
+        { h: 'Owes end of day', num: 1, f: c => `<b class="${c.e > 0 ? 'c-out' : ''}">${K0(c.e)}</b>` }
+      ], custs) : noneP('No customer had an advance or brought minerals today.')}</div>
+    </div></div>`;
+}
 
 // ---- Daily report: everything that happened on one day, on one page ----
 let repDay = null;
@@ -946,7 +1046,7 @@ V['report-day'] = () => {
   const milkEnd = milkStart + sum(mv.moves.filter(x => x.date === D && !x.count), x => x.inn - x.out);
   const st = stockMoves(), minStart = num(S.start.minerals) + sum(st.moves.filter(morning), x => x.inn - x.out);
   const minEnd = minStart + sum(st.moves.filter(x => x.date === D && !x.count), x => x.inn - x.out);
-  const net = m.sales - moneyOut;
+  const net = m.inn - moneyOut;
   const none = t => `<p class="note" style="margin:0">${t}</p>`;
   const card = (title, body, href) => `<div class="card"><h2>${title}${href ? `<a class="link no-print" href="${href}">Open →</a>` : ''}</h2>${body}</div>`;
   const perMachine = S.machines.map(mc => {
@@ -957,8 +1057,9 @@ V['report-day'] = () => {
   return head('Daily report', 'Everything that happened on one day: money in and out, customers, sales, expenses and milk. Nothing to type here.',
     `<button class="btn no-print" onclick="window.print()">Print</button>${saveReportBtn()}`) + `
   <div class="card">${dayBar('report', D)}</div>
+  ${balanceOfDay(D)}
   <div class="grid g-kpi">
-    <div class="card kpi"><span class="label">Money in</span><span class="value c-in">${K0(m.sales)}</span><span class="note">${sales.length} sale${sales.length === 1 ? '' : 's'} · ${G(sum(sales, r => num(r.grams)))} sold</span></div>
+    <div class="card kpi"><span class="label">Money in</span><span class="value c-in">${K0(m.inn)}</span><span class="note">${sales.length} sale${sales.length === 1 ? '' : 's'} · ${G(sum(sales, r => num(r.grams)))} sold${m.other ? ' · other ' + K0(m.other) : ''}</span></div>
     <div class="card kpi"><span class="label">Money out</span><span class="value c-out">${K0(moneyOut)}</span><span class="note">Customers, advances, expenses, milk${salTotal ? ', salaries' : ''}</span></div>
     <div class="card kpi"><span class="label">Result of the day</span><span class="value ${net >= 0 ? 'c-in' : 'c-out'}">${net < 0 ? '− ' : ''}${K0(Math.abs(net))}</span><span class="note">Money in − money out</span></div>
     <div class="card kpi"><span class="label">Cash at end of day</span><span class="value ${cashEnd < 0 ? 'c-out' : ''}">${K0(cashEnd)}</span><span class="note">Was ${K0(cashStart)} in the morning</span></div>
@@ -1012,12 +1113,15 @@ const dlong = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { week
 const dayBar = (kind, d) => `<div class="daybar"><button class="btn" data-day="${kind}" data-step="-1" aria-label="Day before">‹</button>
   <input type="date" data-dayinp="${kind}" value="${d}" aria-label="Day"><button class="btn" data-day="${kind}" data-step="1" aria-label="Next day">›</button>
   <button class="btn" data-day="${kind}" data-step="0">Today</button><b style="margin-left:6px">${dlong(d)}</b></div>`;
+function nextMachineNo() { let n = 1; while (S.machines.some(m => norm(m.no) === 'm' + n)) n++; return 'M' + n; }
 const milkRowFor = (date, no) => S.machineMilk.find(r => isNewMilk(r) && r.date === date && norm(r.machine) === norm(no));
 const milkLostOf = r => r && !isBlank(r.back) ? num(r.added) - num(r.back) : null;
 
 V['milk-machines'] = () => {
   if (!milkDay) milkDay = todayStr();
   return head('Milk per machine', 'Choose the day. For each machine type the milk that went in and the milk that came out. Lost is calculated by itself, and the milk that came out goes back to the stock.') + `
+  ${S.machines.length < 5 ? `<div class="callout no-print" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">There ${S.machines.length === 1 ? 'is only 1 machine' : `are only ${S.machines.length} machines`} in SomZam, but you have 5.
+    ${canAdd('machines') ? `<button class="btn primary" data-add-machine>+ Add machine ${esc(nextMachineNo())}</button>` : 'Ask the owner to add the missing machine (Setup → Machines).'}</div>` : ''}
   <div class="card">${dayBar('milk', milkDay)}<div id="milkDay" style="margin-top:12px"></div>
     <p class="note" style="margin:10px 0 0">Milk in is taken from the stock. Milk out goes back to the stock. Lost = milk in − milk out.</p>${canAdd('machineMilk') ? saveBar() : ''}</div>
   <div class="grid g-kpi" id="milkSummary"></div>
@@ -1110,7 +1214,7 @@ V.advances = () => head('Advances given', 'Money paid to a customer before they 
 
 V.intake = () => head('Minerals brought in', 'A customer brings minerals. The open advance, transport, machine cost and any private payment are taken off, and you see what to pay.') + `
   <div class="legend-row"><span><i style="background:var(--surface)"></i>You type</span><span><i style="background:var(--calc)"></i>Calculated</span>
-  <span>Pay to customer = minerals × K ${num(S.settings.buyPrice).toLocaleString('en-US')} − advance before − transport − machine cost (K ${num(S.settings.machineCost).toLocaleString('en-US')}) − private payment. Below zero = new advance the customer owes.</span></div>` + sheetBlock('intake', 'Add minerals brought in');
+  <span>Pay to customer = minerals × K ${num(S.settings.buyPrice).toLocaleString('en-US')} − open advance (taken off automatically) − transport − machine cost (K ${num(S.settings.machineCost).toLocaleString('en-US')}) − private payment. Below zero = the rest stays as advance (see "Advance left after").</span></div>` + sheetBlock('intake', 'Add minerals brought in');
 
 V.balances = () => {
   const { rows, bal } = deriveIntake();
@@ -1294,6 +1398,185 @@ V.team = () => {
     <li>They log in with just <b>peter</b> and the password.</li></ol>
   <p class="note" style="margin:12px 0 0">Staff can add sales, expenses, minerals brought in, advances, milk bought and milk per machine, and change only what they entered themselves. They cannot see salaries or change prices, machines or the starting point. Name and role changes here are saved straight away.</p></div>`;
 };
+V.cashIn = () => head('Other money in', 'Money that comes in and is not a sale: money from the owner, a bank withdrawal, a loan. It is added to the cash.') + sheetBlock('cashIn', 'Add money in');
+
+// ================= Today: one simple screen for the admin team =================
+// Big buttons for what happens every day. Each one asks only a few fields and puts the line in the right sheet.
+const QUICK = {
+  intake: { b: 'Minerals brought in', s: 'Customer brings minerals', cls: 'in', key: 'intake' },
+  advance: { b: 'Advance to customer', s: 'Cash before they bring minerals', cls: 'out', key: 'advances' },
+  expense: { b: 'Expense', s: 'Food, fuel, repairs…', cls: 'out', key: 'expenses' },
+  staffAdv: { b: 'Staff advance', s: 'Cash to an employee', cls: 'out', key: 'expenses' },
+  sale: { b: 'Minerals sold', s: 'Money in from a sale', cls: 'in', key: 'sales' },
+  cashIn: { b: 'Other money in', s: 'From the owner, bank…', cls: 'in', key: 'cashIn' }
+};
+let qType = null, Q = {}, qMsg = '';
+function qStart(t) {
+  qType = t; qMsg = '';
+  const d = todayStr();
+  Q = t === 'intake' ? { date: d, customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '' }
+    : t === 'advance' ? { date: d, customer: '', amount: '', note: '' }
+    : t === 'expense' ? { date: d, category: 'Food', desc: '', amount: '' }
+    : t === 'staffAdv' ? { date: d, desc: '', amount: '' }
+    : t === 'sale' ? { date: d, buyer: '', grams: '', total: '', note: '' }
+    : { date: d, from: '', amount: '', note: '' };
+}
+const openAdvance = (name, date) => deriveIntake(date).bal[norm(name)] || 0;
+const knownCustomer = name => customerNames().some(n => norm(n) === norm(name));
+// use the spelling that is already in the list ("kajima" → "Kajima"), so one customer never becomes two
+const canonCustomer = name => customerNames().find(n => norm(n) === norm(name)) || String(name || '').trim();
+
+function qField(k, label, type, extra = '') {
+  const v = Q[k] ?? '';
+  if (type === 'select') return `<label>${label}<select data-q="${k}">${extra.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+  const t = type === 'date' ? 'date' : 'text';
+  return `<label>${label}<input type="${t}" data-q="${k}" value="${esc(v)}" ${type === 'num' ? 'inputmode="decimal"' : ''} ${extra} autocomplete="off"></label>`;
+}
+function qFormHtml() {
+  if (!qType) return '';
+  const f = qField;
+  const fields = {
+    intake: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('grams', 'Minerals (g)', 'num', 'placeholder="e.g. 4.2"'),
+      f('price', 'Price per g (K)', 'num'), f('transport', 'Transport (K)', 'num', 'placeholder="0"'), f('mc', 'Machine cost (K)', 'num'), f('priv', 'Private payment (K)', 'num', 'placeholder="0"')],
+    advance: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('amount', 'Advance (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')],
+    expense: [f('date', 'Date', 'date'), f('category', 'Category', 'select', EXP_CATS.filter(c => c !== 'Staff advance')), f('desc', 'What was it for', 'text', 'placeholder="e.g. 30 ltr diesel"'), f('amount', 'Amount (K)', 'num')],
+    staffAdv: [f('date', 'Date', 'date'), f('desc', 'Employee', 'text', 'list="l-staff" placeholder="Name"'), f('amount', 'Amount (K)', 'num')],
+    sale: [f('date', 'Date', 'date'), f('buyer', 'Sold to', 'text', 'list="l-buyers"'), f('grams', 'Minerals sold (g)', 'num'), f('total', 'Money received (K)', 'num'), f('note', 'Note', 'text', 'placeholder="e.g. $4900 × 19.6"')],
+    cashIn: [f('date', 'Date', 'date'), f('from', 'From (who / where)', 'text', 'list="l-cashfrom"'), f('amount', 'Amount (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')]
+  }[qType];
+  return `<div class="card" id="qcard"><h2>${QUICK[qType].b}</h2>
+    <div class="qform">${fields.join('')}</div>
+    <div class="qprev" id="qprev">${qPreview()}</div>
+    <div class="qactions"><button class="btn save" data-qsave>Save</button><button class="btn" data-qcancel>Cancel</button><span class="qmsg" id="qmsg">${esc(qMsg)}</span></div></div>`;
+}
+function qPreview() {
+  const ln = (a, b, cls = '') => `<div class="ln ${cls}"><span>${a}</span><span>${b}</span></div>`;
+  if (qType === 'intake' || qType === 'advance') {
+    const name = String(Q.customer || '').trim();
+    if (!name) return `<div class="adv note">Type the customer's name. Their open advance shows here and is taken off automatically.</div>`;
+    const open = openAdvance(name, Q.date);
+    const who = `<div class="adv"><b>${esc(name)}</b> ${knownCustomer(name) ? '' : chip('New customer', 'neutral')} · open advance now: <b class="${open > 0 ? 'c-out' : ''}">${K0(open)}</b></div>`;
+    if (qType === 'advance') {
+      const a = num(Q.amount);
+      return who + ln('Owes now', K0(open)) + ln('+ This advance', K0(a)) + ln('= Owes after', K0(open + a), 'big');
+    }
+    const value = num(Q.grams) * num(Q.price), tr = num(Q.transport), mc = num(Q.mc), pv = num(Q.priv);
+    const pay = value - open - tr - mc - pv;
+    return who + ln(`Minerals ${G(num(Q.grams))} × K ${num(Q.price).toLocaleString('en-US')}`, K0(value)) + ln('− Open advance (taken off)', '− ' + K0(open)) +
+      (tr ? ln('− Transport', '− ' + K0(tr)) : '') + (mc ? ln('− Machine cost', '− ' + K0(mc)) : '') + (pv ? ln('− Private payment', '− ' + K0(pv)) : '') +
+      ln('= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
+      ln('Advance left after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`);
+  }
+  if (qType === 'sale') {
+    const g = num(Q.grams), t = num(Q.total);
+    return ln('Money in (cash)', `<span class="c-in">+ ${K0(t)}</span>`, 'big') + (g ? ln('Price per g', K0(t / g)) + ln('Minerals out of stock', '− ' + G(g)) : '');
+  }
+  return ln(qType === 'cashIn' ? 'Money in (cash)' : 'Money out (cash)', qType === 'cashIn' ? `<span class="c-in">+ ${K0(num(Q.amount))}</span>` : `<span class="c-out">− ${K0(num(Q.amount))}</span>`, 'big');
+}
+function qBuild() {
+  const need = (ok, m) => { if (!ok) throw new Error(m); };
+  need(Q.date, 'Fill in the date.');
+  if (qType === 'intake') {
+    need(String(Q.customer).trim(), 'Fill in the customer.'); need(num(Q.grams) > 0, 'Fill in the grams.'); need(num(Q.price) > 0, 'Fill in the price per gram.');
+    return { date: Q.date, customer: canonCustomer(Q.customer), grams: num(Q.grams), price: num(Q.price), transport: isBlank(Q.transport) ? '' : num(Q.transport), mc: isBlank(Q.mc) ? '' : num(Q.mc), priv: isBlank(Q.priv) ? '' : num(Q.priv) };
+  }
+  if (qType === 'advance') { need(String(Q.customer).trim(), 'Fill in the customer.'); need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, customer: canonCustomer(Q.customer), amount: num(Q.amount), note: Q.note || '' }; }
+  if (qType === 'expense') { need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, category: Q.category, desc: Q.desc || '', by: '', amount: num(Q.amount) }; }
+  if (qType === 'staffAdv') { need(String(Q.desc).trim(), 'Fill in the employee.'); need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, category: 'Staff advance', desc: String(Q.desc).trim(), by: '', amount: num(Q.amount) }; }
+  if (qType === 'sale') {
+    need(num(Q.grams) > 0, 'Fill in the grams sold.'); need(num(Q.total) > 0, 'Fill in the money received.');
+    return { date: Q.date, buyer: Q.buyer || '', grams: num(Q.grams), price: num(Q.total) / num(Q.grams), status: 'Paid', note: Q.note || '' };
+  }
+  need(num(Q.amount) > 0, 'Fill in the amount.');
+  return { date: Q.date, from: Q.from || '', amount: num(Q.amount), note: Q.note || '' };
+}
+async function qSave() {
+  const key = QUICK[qType].key;
+  if (!canAdd(key)) return;
+  let data;
+  try { data = qBuild(); } catch (err) { qMsg = err.message; const m = document.getElementById('qmsg'); if (m) m.textContent = qMsg; return; }
+  const row = newRow(key, data);
+  S[key].push(row); saveRow(key, row);
+  const label = QUICK[qType].b;
+  const ok = await saveAll();
+  if (ok) { qType = null; Q = {}; qMsg = ''; }
+  route(true);
+  if (ok) toast(label + ' saved');
+}
+
+V.today = () => {
+  const D = todayStr();
+  const cash = cashMoves(), bal = deriveIntake().bal;
+  const owe = sum(Object.values(bal), v => v);
+  const day = cash.moves.filter(x => x.date === D && !x.count);
+  const inn = sum(day, x => x.inn), out = sum(day, x => x.out);
+  // minerals brought in today that cost no cash (all taken off the advance) still belong in today's list
+  const intakeD = deriveIntake().rows;
+  const lines = [...day];
+  S.intake.forEach((r, i) => { const x = intakeD[i]; if (r.date === D && x && !x.cashOut) lines.push({ date: D, what: 'Minerals bought', who: r.customer, inn: 0, out: 0, noCash: G(num(r.grams)) + ' · all off advance' }); });
+  const top = customerNames().map(n => ({ name: n, owe: bal[norm(n)] || 0 })).filter(c => c.owe > 0).sort((a, b) => b.owe - a.owe).slice(0, 8);
+  const btns = Object.entries(QUICK).filter(([, q]) => canAdd(q.key)).map(([t, q]) =>
+    `<button class="qbtn ${q.cls}${qType === t ? ' on' : ''}" data-quick="${t}"><b>+ ${q.b}</b><span>${q.s}</span></button>`).join('');
+  return head('Today', dlong(D) + '. Press a button, fill in 2–4 boxes and Save. Advances are taken off automatically.') + `
+  <div class="grid g-kpi" id="todayKpis">
+    ${kpiLink('#cash', 'Cash in hand', K0(cash.now), 'Count the cash to check', cash.now < 0 ? 'c-out' : '')}
+    ${kpiLink('#balances', 'Customers owe us', K0(owe), 'Open advances')}
+    <div class="card kpi"><span class="label">Money in today</span><span class="value c-in">+ ${K0(inn)}</span></div>
+    <div class="card kpi"><span class="label">Money out today</span><span class="value c-out">− ${K0(out)}</span></div>
+  </div>
+  <div class="card"><h2>Add</h2><div class="qbtns">${btns}</div></div>
+  ${qFormHtml()}
+  <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)" id="todayGrid">
+    <div class="card"><h2>Today's list<a class="link" href="#report-day">Daily report →</a></h2>${lines.length ? dataTable([
+      { h: 'What', f: r => chipMove(r) }, { h: 'Who / what for', f: r => esc(r.who) + (r.noCash ? ` <span class="note">(${esc(r.noCash)})</span>` : '') },
+      { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${K0(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${K0(r.out)}</span>` : '' }
+    ], lines.reverse(), ['Total', '', `<span class="c-in">+ ${K0(inn)}</span>`, `<span class="c-out">− ${K0(out)}</span>`]) : noneP('Nothing entered today yet.')}</div>
+    <div class="card"><h2>Who owes us most<a class="link" href="#balances">All customers →</a></h2>${top.length ? dataTable([
+      { h: 'Customer', f: c => `<b>${custLink(c.name)}</b>` }, { h: 'Open advance', num: 1, f: c => `<span class="c-out">${K0(c.owe)}</span>` }
+    ], top) : noneP('Nobody owes us anything.')}</div>
+  </div>`;
+};
+
+// ================= Old cash book (before SomZam), owner only =================
+// The lines from the cash-book app they used before. Only to look back: they do NOT change the cash in SomZam.
+let oldQ = '', oldMonth = '';
+V.oldbook = () => {
+  const rows = [...S.oldbook].sort((a, b) => num(a.n) - num(b.n));
+  let bal = 0; rows.forEach(r => { bal += num(r.inn) - num(r.out); r._bal = bal; });
+  const months = [...new Set(rows.map(r => String(r.date || '').slice(0, 7)).filter(Boolean))];
+  const q = norm(oldQ);
+  const list = rows.filter(r => (!oldMonth || String(r.date).startsWith(oldMonth)) && (!q || norm(r.note).includes(q)));
+  const tools = `<div class="oldtools no-print"><input type="search" id="oldSearch" placeholder="Search a note, e.g. kajima" value="${esc(oldQ)}">
+    <select id="oldMonth"><option value="">All months</option>${months.map(m => `<option value="${m}"${m === oldMonth ? ' selected' : ''}>${monthName(m)}</option>`).join('')}</select>
+    ${oldQ || oldMonth ? '<button class="btn" data-old-clear>Show all</button>' : ''}</div>`;
+  if (!rows.length) return head('Old cash book', 'The cash book from before SomZam. Only to look back: it does not change the cash in SomZam.') +
+    `<div class="card"><p class="note" style="margin:0 0 12px">Nothing imported yet.</p>${isOwner() ? '<input type="file" id="oldFile" accept=".json,application/json" hidden><button class="btn primary" id="oldImportBtn">Import old cash book (.json file)</button>' : ''}</div>`;
+  const inn = sum(list, r => num(r.inn)), out = sum(list, r => num(r.out));
+  return head('Old cash book', `The cash book from before SomZam (${rows.length} lines, ${dshort(rows[0].date)} – ${dshort(rows[rows.length - 1].date)}). Only to look back: it does not change the cash in SomZam.`, saveReportBtn()) + `
+  <div class="grid g-kpi">
+    <div class="card kpi"><span class="label">Cash in</span><span class="value c-in">+ ${K0(inn)}</span><span class="note">${list.length} line${list.length === 1 ? '' : 's'} shown</span></div>
+    <div class="card kpi"><span class="label">Cash out</span><span class="value c-out">− ${K0(out)}</span></div>
+    <div class="card kpi"><span class="label">Balance at the end</span><span class="value">${K0(bal)}</span><span class="note">Of the whole old book</span></div>
+  </div>
+  <div class="card">${tools}<div style="margin-top:12px">${list.length ? dataTable([
+    { h: 'Date', f: r => dshort(r.date) }, { h: 'Note', f: r => esc(r.note) },
+    { h: 'In', num: 1, f: r => num(r.inn) ? `<span class="c-in">+ ${K0(num(r.inn))}</span>` : '' }, { h: 'Out', num: 1, f: r => num(r.out) ? `<span class="c-out">− ${K0(num(r.out))}</span>` : '' },
+    { h: 'Balance', num: 1, f: r => `<b class="${r._bal < 0 ? 'c-out' : ''}">${K0(r._bal)}</b>` }
+  ], [...list].reverse(), ['Total', '', `<span class="c-in">+ ${K0(inn)}</span>`, `<span class="c-out">− ${K0(out)}</span>`, '']) : noneP('No lines match.')}</div></div>`;
+};
+async function importOldBook(file) {
+  if (!isOwner()) return;
+  let d;
+  try { d = JSON.parse(await file.text()); } catch (e) { d = null; }
+  const lines = d && Array.isArray(d.oldbook) ? d.oldbook : null;
+  if (!lines || !lines.length) { toast('This file is not an old cash book'); return; }
+  if (S.oldbook.length) { toast('The old cash book is already imported'); return; }
+  if (!confirm(`Import ${lines.length} lines of the old cash book? They are only to look back and do not change the cash in SomZam.`)) return;
+  lines.forEach(r => { const row = newRow('oldbook', { n: num(r.n), date: String(r.date || ''), note: String(r.note || ''), inn: num(r.inn), out: num(r.out) }); S.oldbook.push(row); saveRow('oldbook', row); });
+  const ok = await saveAll();
+  route(true); if (ok) toast(lines.length + ' lines imported');
+}
+
 V.machines = () => head('Machines', 'The machines and how much milk each one has lost so far.') + sheetBlock('machines', 'Add machine');
 
 // ================= Online saving (Supabase) =================
@@ -1538,7 +1821,7 @@ function boot() {
 const label = {};
 NAV.forEach(n => n.pages.forEach(([id, t]) => label[id] = [n.pages.length > 1 ? n.label : null, t, n]));
 label.customer = ['Customers', 'Customer', NAV.find(n => n.label === 'Customers')];
-const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : id === 'salaries' ? isOwner() : true;
+const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : (id === 'salaries' || id === 'oldbook') ? isOwner() : true;
 function renderNav(active) {
   const cur = label[active] && label[active][2];
   document.getElementById('nav').innerHTML = NAV.map(n => {
@@ -1552,7 +1835,7 @@ function tabsHtml(id) {
   if (pages.length < 2) return '';
   return `<nav class="tabs" aria-label="${esc(n.label)}">${pages.map(([p, t]) => `<a href="#${p}" class="${p === id ? 'active' : ''}"${p === id ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 }
-function currentId() { const h = location.hash.slice(1); return V[h] && label[h] && pageAllowed(h) ? h : 'dashboard'; }
+function currentId() { const h = location.hash.slice(1); return V[h] && label[h] && pageAllowed(h) ? h : 'today'; }
 let shownId = null;
 function route(keepScroll) {
   const id = currentId();
@@ -1619,6 +1902,20 @@ function onCellChange(e) {
   if (t.id === 'monthSel') { selMonth = t.value; route(); }
   if (t.id === 'periodSel') { selPeriod[t.dataset.kind] = t.value; route(); }
 }
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.q;
+  if (k === undefined || !qType) return;
+  Q[k] = e.target.value; qMsg = '';
+  const p = document.getElementById('qprev'); if (p) p.innerHTML = qPreview();
+  const m = document.getElementById('qmsg'); if (m) m.textContent = '';
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.q !== undefined && qType) { Q[t.dataset.q] = t.value; const p = document.getElementById('qprev'); if (p) p.innerHTML = qPreview(); return; }
+  if (t.id === 'oldSearch') { oldQ = t.value; route(true); return; }
+  if (t.id === 'oldMonth') { oldMonth = t.value; route(true); return; }
+  if (t.id === 'oldFile' && t.files[0]) { importOldBook(t.files[0]).finally(() => { t.value = ''; }); }
+});
 document.addEventListener('input', e => { if (e.target.closest('table.sheet') || e.target.dataset.set || e.target.dataset.start || e.target.dataset.mm !== undefined) onCellChange(e); });
 document.addEventListener('change', onCellChange);
 document.addEventListener('change', e => {
@@ -1635,6 +1932,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.closest('table.sheet')) renderLists(); });
 
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.q !== undefined && qType) { e.preventDefault(); if (e.target.dataset.q in Q) Q[e.target.dataset.q] = e.target.value; qSave(); } });
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.det) { e.preventDefault(); e.target.click(); return; }
   const t = e.target, table = t.closest && t.closest('table.sheet');
@@ -1653,12 +1951,24 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', e => {
+  const qb = e.target.closest('[data-quick]');
+  if (qb) { qStart(qb.dataset.quick); route(true); const first = document.querySelector('#qcard [data-q="' + (qType === 'expense' ? 'desc' : qType === 'intake' || qType === 'advance' ? 'customer' : qType === 'staffAdv' ? 'desc' : qType === 'sale' ? 'buyer' : 'from') + '"]'); if (first) first.focus(); return; }
+  if (e.target.closest('[data-qsave]')) { qSave(); return; }
+  if (e.target.closest('[data-qcancel]')) { qType = null; Q = {}; route(true); return; }
+  if (e.target.closest('[data-old-clear]')) { oldQ = oldMonth = ''; route(true); return; }
+  if (e.target.id === 'oldImportBtn') { document.getElementById('oldFile').click(); return; }
   const g = e.target.closest('[data-group]');
   if (g) { const i = +g.dataset.group; openGroups.has(i) ? openGroups.delete(i) : openGroups.add(i); renderNav(currentId()); return; }
   const add = e.target.closest('[data-add]');
   if (add) { addRow(add.dataset.add); return; }
   if (e.target.closest('[data-save]')) { saveAll().then(() => route(true)); return; }
   if (e.target.closest('[data-save-report]')) { saveReport(); return; }
+  if (e.target.closest('[data-add-machine]')) {
+    if (!canAdd('machines')) return;
+    const no = nextMachineNo(), row = newRow('machines', { no, name: 'Machine ' + no.slice(1) });
+    S.machines.push(row); S.machines.sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true }));
+    saveRow('machines', row); saveAll().then(() => route(true)); return;
+  }
   const cl = e.target.closest('[data-cust]');
   if (cl) { e.preventDefault(); selCust = cl.dataset.cust; custFrom = custTo = ''; if (location.hash === '#customer') route(); else location.hash = 'customer'; return; }
   if (e.target.closest('[data-cust-all]')) { custFrom = custTo = ''; route(true); return; }
