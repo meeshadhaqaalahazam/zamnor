@@ -323,7 +323,7 @@ const NAV = [
   { label: 'Customers', icon: 'adv', pages: [['intake', 'Minerals brought in'], ['advances', 'Advances given'], ['balances', 'Customer balances'], ['sales', 'Minerals sold'], ['cashIn', 'Other money in']] },
   { label: 'Milk', icon: 'drop', pages: [['milk-machines', 'Daily per machine'], ['milk-bought', 'Milk bought'], ['milk', 'Starting point & stock']] },
   { label: 'Reports', icon: 'report', pages: [['report-day', 'Daily'], ['report-week', 'Weekly'], ['report-month', 'Monthly'], ['stock', 'Minerals stock'], ['saved', 'Saved reports'], ['oldbook', 'Old cash book']] },
-  { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point & counts'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team']] }
+  { label: 'Setup', icon: 'cog', pages: [['start', 'Starting point & counts'], ['prices', 'Prices'], ['machines', 'Machines'], ['team', 'Team'], ['trash', 'Deleted items']] }
 ];
 
 // ================= Example data (Zambian kwacha, grams) =================
@@ -352,8 +352,20 @@ function load() {
   try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { saved = null; }
   S = JSON.parse(JSON.stringify(EXAMPLE));
   if (saved && typeof saved === 'object') Object.keys(S).forEach(k => { if (saved[k] !== undefined) S[k] = saved[k]; });
+  splitTrash(S);
 }
-function persist() { if (CLOUD) return; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* storage blocked: keep working in memory */ } }
+function persist() { if (CLOUD) return; try { localStorage.setItem(STORE_KEY, JSON.stringify(withTrash(S))); } catch (e) { /* storage blocked: keep working in memory */ } }
+// ---- Recycle bin: deleted lines keep a "deleted" mark and are kept out of every list, total and report ----
+const TRASH = []; // { key, row }
+function splitTrash(obj) {
+  TRASH.length = 0;
+  Object.keys(obj).forEach(k => { if (!Array.isArray(obj[k])) return; obj[k] = obj[k].filter(r => { if (r && r.deleted) { TRASH.push({ key: k, row: r }); return false; } return true; }); });
+}
+function withTrash(obj) {
+  const o = Object.assign({}, obj);
+  TRASH.forEach(t => { o[t.key] = [...(o[t.key] === obj[t.key] ? obj[t.key] || [] : o[t.key]), t.row]; });
+  return o;
+}
 load();
 
 // ================= Helpers =================
@@ -1279,7 +1291,7 @@ V.balances = () => {
     lastAdv: lastOf(S.advances.filter(r => norm(r.customer) === k), r => num(r.amount)),
     lastIn: lastOf(S.intake.filter(r => norm(r.customer) === k), r => num(r.grams))
   })).sort((a, b) => b.owe - a.owe);
-  return head('Customer balances', 'Per customer: advances (including from before the start), minerals brought, money paid and what they still owe. Calculated automatically.', saveReportBtn()) +
+  return head('Customer balances', 'Per customer: advances (including from before the start), minerals brought, money paid and what they still owe. Calculated automatically. To delete a customer (e.g. test data): tap the name, then Delete customer.', saveReportBtn()) +
     `<div class="card">${dataTable([
       { h: 'Customer', f: r => `<b>${custLink(r.name)}</b>` },
       { h: 'Last advance', f: r => r.lastAdv ? `${K0(r.lastAdv.total)} <span class="note">${ago(r.lastAdv.date)}</span>` : '' },
@@ -1316,7 +1328,7 @@ V.customer = () => {
   const list = ev.filter(inRange);
   const ins = list.filter(e => e.kind === 1), advs = list.filter(e => e.kind === 0);
   const opts = names.map(n => `<option${norm(n) === k ? ' selected' : ''}>${esc(n)}</option>`).join('');
-  return head(esc(selCust || 'Customer'), 'Everything for this customer: minerals brought in, advances, what was taken off, what was paid, and what they still owe after each step.', saveReportBtn()) +
+  return head(esc(selCust || 'Customer'), 'Everything for this customer: minerals brought in, advances, what was taken off, what was paid, and what they still owe after each step.', saveReportBtn() + (selCust && canDeleteCustomer(selCust) ? `<button class="btn no-print" data-del-cust="${esc(selCust)}" style="color:#b3261e;border-color:#e3b4b0">Delete customer</button>` : '')) +
   (names.length ? `<div class="card no-print"><div class="daybar">
     <label class="note" for="custSel">Customer</label><select class="btn" id="custSel">${opts}</select>
     <label class="note" for="custFrom" style="margin-left:10px">From</label><input type="date" id="custFrom" value="${custFrom}">
@@ -1430,6 +1442,32 @@ function openRoundsTable(note) {
     { h: 'Taken in total', num: 1, f: r => `<b class="c-out">${K0(r.taken)}</b>` },
     { h: 'If settled now', num: 1, f: r => r.pay >= 0 ? `pay <b class="c-in">${K0(r.pay)}</b>` : `owes <b class="c-out">${K0(-r.pay)}</b>` }
   ], list, ['Total', '', sum(list, r => r.n), G(sum(list, r => r.g)), K0(sum(list, r => r.owes)), K0(sum(list, r => r.tr + r.pv)), K0(sum(list, r => r.taken)), ''])}<p class="note" style="margin:8px 0 0">${note}</p></div>`;
+}
+// ---- Delete a customer: every delivery, advance and old balance with this name ----
+const custRows = name => { const k = norm(name); return ['intake', 'advances', 'startAdv'].flatMap(key => S[key].filter(r => norm(r.customer) === k).map(row => ({ key, row }))); };
+const canDeleteCustomer = name => { const rs = custRows(name); return rs.length > 0 && rs.every(x => canEdit(x.key, x.row)); };
+async function deleteCustomer(name) {
+  const rs = custRows(name);
+  if (!rs.length) return;
+  if (!rs.every(x => canEdit(x.key, x.row))) { toast('Only the owner can delete this customer: some lines were entered by someone else.'); return; }
+  const n = key => rs.filter(x => x.key === key);
+  const ins = n('intake'), advs = n('advances'), old = n('startAdv');
+  // what the cash at the shop will be without this customer
+  const before = cashMoves().now, keep = {};
+  ['intake', 'advances', 'startAdv'].forEach(key => { keep[key] = S[key]; S[key] = S[key].filter(r => !rs.some(x => x.row === r)); });
+  const after = cashMoves().now;
+  Object.assign(S, keep);
+  const msg = `Delete customer "${name}" completely?\n\n` +
+    (ins.length ? `• ${ins.length} deliver${ins.length === 1 ? 'y' : 'ies'} (${G(sum(ins, x => num(x.row.grams)))})\n` : '') +
+    (advs.length ? `• ${advs.length} advance${advs.length === 1 ? '' : 's'} (${K0(sum(advs, x => num(x.row.amount)))})\n` : '') +
+    (old.length ? `• ${old.length} balance${old.length === 1 ? '' : 's'} from before the start (${K0(sum(old, x => num(x.row.amount)))})\n` : '') +
+    (Math.abs(after - before) > 0.005 ? `\nCash at the shop changes: ${K0(before)} → ${K0(after)}.\n` : '') +
+    (ins.length ? 'Minerals in stock also go down by the grams above.\n' : '') +
+    '\nThe owner can restore it later in Setup → Deleted items.';
+  if (!confirm(msg)) return;
+  const parts = [ins.length ? `${ins.length} deliver${ins.length === 1 ? 'y' : 'ies'}` : '', advs.length ? `${advs.length} advance${advs.length === 1 ? '' : 's'}` : '', old.length ? `${old.length} old balance${old.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  await trashRows(rs, `Customer ${name}: ${parts}`);
+  selCust = ''; location.hash = '#balances'; route(); toast(`Customer ${name} deleted · can be restored in Setup → Deleted items`);
 }
 function printRound(n) {
   const card = document.querySelector(`[data-round="${n}"]`); if (!card) return;
@@ -1556,6 +1594,17 @@ V.prices = () => {
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="backupBtn">Download backup</button><button class="btn" id="restoreBtn">Restore from backup</button><input type="file" id="restoreFile" accept=".json,application/json" hidden><button class="btn" id="clearBtn">Clear everything</button></div></div>`
   : isOwner() ? `<div class="card" style="max-width:760px"><h2>Data</h2><p class="note" style="margin:0 0 12px">Everything is saved online; everyone with a login sees the same data. You can still download a copy for your own records.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="backupBtn">Download a copy</button>${localRows() ? `<button class="btn primary" id="uploadLocalBtn">Upload data typed in this browser before (${localRows()} rows)</button>` : ''}<button class="btn" id="restoreBtn">Upload a backup file</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div></div>` : ''}`;
+};
+V.trash = () => {
+  const groups = {};
+  TRASH.forEach(t => { const d = t.row.deleted || {}; const g = groups[d.batch || t.row._id] = groups[d.batch || t.row._id] || { batch: d.batch, label: d.label || sheetLabel(t.key), on: d.on || '', by: d.by || '', items: [] }; g.items.push(t); });
+  const list = Object.values(groups).sort((a, b) => String(b.on).localeCompare(String(a.on)));
+  const when = iso => { if (!iso) return ''; const d = new Date(iso); return dshort(iso.slice(0, 10)) + ' ' + d.toTimeString().slice(0, 5); };
+  return head('Deleted items', 'Everything deleted with × or Delete customer lands here. It is left out of all totals, cash, stock and reports. Restore puts it back exactly as it was.') +
+    (list.length ? list.map(g => `<div class="card"><h2>${esc(g.label)}<span class="note" style="font-weight:400;margin-left:8px">deleted ${when(g.on)}${g.by ? ' by ' + esc(g.by) : ''}</span>
+      <span class="actions" style="margin-left:auto"><button class="btn save" data-restore="${esc(g.batch)}">Restore</button><button class="btn" data-forget="${esc(g.batch)}" style="color:#b3261e">Delete forever</button></span></h2>
+      ${dataTable([{ h: 'Was in', f: t => esc(sheetLabel(t.key)) }, { h: 'Line', f: t => esc(rowText(t.key, t.row)) }, { h: 'Entered by', f: t => esc(personName(t.row._by) || '') }], g.items)}</div>`).join('')
+      : `<div class="card">${noneP('Nothing deleted.')}</div>`);
 };
 V.team = () => {
   const list = Object.values(people).sort((a, b) => (a.role === 'pending' ? 0 : 1) - (b.role === 'pending' ? 0 : 1) || String(a.name).localeCompare(String(b.name)));
@@ -1930,6 +1979,44 @@ async function removeRow(key, row) {
   const r = await sb.from('entries').delete().eq('id', row._id);
   if (r.error) { toast('Not deleted: ' + r.error.message); reloadCloud(); }
 }
+// Write lines straight away (used by the recycle bin, like deleting always did), without saving other drafts
+async function writeRows(items) {
+  if (!CLOUD) { persist(); return true; }
+  items.forEach(x => pending.delete(x.row._id));
+  const r = await sb.from('entries').upsert(items.map(x => ({ id: x.row._id, sheet: x.key, data: cleanRow(x.row) })));
+  if (r.error) { toast('Not saved: ' + r.error.message); reloadCloud(); return false; }
+  if (!pending.size) { dirty = false; setSync('saved'); updateSaveUi(); }
+  return true;
+}
+const sheetLabel = key => key === 'startAdv' ? 'Balances from before the start' : ((NAV.flatMap(n => n.pages).find(pg => pg[0] === key) || [])[1] || key);
+function rowText(key, r) {
+  const who = r.customer || r.desc || r.buyer || r.from || r.name || r.no || '';
+  const amt = !isBlank(r.grams) && num(r.grams) ? G(num(r.grams)) : !isBlank(r.amount) && num(r.amount) ? K0(num(r.amount)) : !isBlank(r.salary) && num(r.salary) ? K0(num(r.salary)) : '';
+  return [r.date ? dshort(r.date) : '', who, amt].filter(Boolean).join(' · ');
+}
+// Move lines to the recycle bin (one "batch" = one thing the user deleted)
+async function trashRows(items, label) {
+  const mark = { on: new Date().toISOString(), by: me ? personName(me.id) : '', batch: uuid(), label };
+  items.forEach(x => {
+    const i = S[x.key].indexOf(x.row); if (i >= 0) S[x.key].splice(i, 1);
+    x.row.deleted = Object.assign({}, mark); TRASH.push(x);
+  });
+  return writeRows(items);
+}
+async function restoreBatch(batch) {
+  const items = TRASH.filter(t => t.row.deleted && t.row.deleted.batch === batch);
+  if (!items.length) return;
+  items.forEach(t => { TRASH.splice(TRASH.indexOf(t), 1); delete t.row.deleted; S[t.key].push(t.row); });
+  const ok = await writeRows(items);
+  route(true); if (ok) toast('Restored: ' + (items.length === 1 ? '1 line' : items.length + ' lines'));
+}
+async function forgetBatch(batch) {
+  const items = TRASH.filter(t => t.row.deleted && t.row.deleted.batch === batch);
+  if (!items.length || !confirm(`Delete forever: "${items[0].row.deleted.label}"?\n\nThis cannot be undone, not even here.`)) return;
+  items.forEach(t => TRASH.splice(TRASH.indexOf(t), 1));
+  for (const t of items) await removeRow(t.key, t.row);
+  route(true); toast('Deleted forever');
+}
 window.addEventListener('beforeunload', e => { if (dirty || inFlight) { e.preventDefault(); e.returnValue = ''; } });
 
 async function loadCloud() {
@@ -1954,6 +2041,7 @@ async function loadCloud() {
     if (i.setting && S && S[i.setting]) fresh[i.setting] = S[i.setting];
   });
   S = fresh;
+  splitTrash(S);
   if (!S.machines.length) {
     S.machines = EXAMPLE.machines.map(m => newRow('machines', Object.assign({}, m)));
     if (isOwner()) { S.machines.forEach(m => saveRow('machines', m)); flush(); }
@@ -1982,11 +2070,16 @@ function subscribe() {
       if (p.eventType === 'DELETE') {
         const id = p.old && p.old.id;
         DATA_KEYS().forEach(k => { const i = S[k].findIndex(r => r._id === id); if (i >= 0) S[k].splice(i, 1); });
+        const t = TRASH.findIndex(x => x.row._id === id); if (t >= 0) TRASH.splice(t, 1);
       } else {
         const e = p.new;
         if (!e || !S[e.sheet] || pending.has(e.id)) return;
-        const arr = S[e.sheet], i = arr.findIndex(r => r._id === e.id), row = fromEntry(e);
-        if (i >= 0) { Object.keys(arr[i]).forEach(k => delete arr[i][k]); Object.assign(arr[i], row); } else arr.push(row);
+        const arr = S[e.sheet], i = arr.findIndex(r => r._id === e.id), row = fromEntry(e), t = TRASH.findIndex(x => x.row._id === e.id);
+        if (row.deleted) { if (i >= 0) arr.splice(i, 1); if (t >= 0) TRASH[t].row = row; else TRASH.push({ key: e.sheet, row }); }
+        else {
+          if (t >= 0) TRASH.splice(t, 1);
+          if (i >= 0) { Object.keys(arr[i]).forEach(k => delete arr[i][k]); Object.assign(arr[i], row); } else arr.push(row);
+        }
       }
       liveRender();
     })
@@ -2096,7 +2189,7 @@ function boot() {
 const label = {};
 NAV.forEach(n => n.pages.forEach(([id, t]) => label[id] = [n.pages.length > 1 ? n.label : null, t, n]));
 label.customer = ['Customers', 'Customer', NAV.find(n => n.label === 'Customers')];
-const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : (id === 'salaries' || id === 'oldbook') ? isOwner() : true;
+const pageAllowed = id => id === 'team' ? CLOUD && isOwner() : (id === 'salaries' || id === 'oldbook' || id === 'trash') ? isOwner() : true;
 function renderNav(active) {
   const cur = label[active] && label[active][2];
   document.getElementById('nav').innerHTML = NAV.map(n => {
@@ -2249,6 +2342,9 @@ document.addEventListener('click', e => {
   if (cl) { e.preventDefault(); selCust = cl.dataset.cust; custFrom = custTo = ''; if (location.hash === '#customer') route(); else location.hash = 'customer'; return; }
   if (e.target.closest('[data-cust-all]')) { custFrom = custTo = ''; route(true); return; }
   const st = e.target.closest('[data-settle]'); if (st) { settleNow(st.dataset.settle); return; }
+  const rb = e.target.closest('[data-restore]'); if (rb) { restoreBatch(rb.dataset.restore); return; }
+  const fb = e.target.closest('[data-forget]'); if (fb) { forgetBatch(fb.dataset.forget); return; }
+  const dc = e.target.closest('[data-del-cust]'); if (dc) { deleteCustomer(dc.dataset.delCust); return; }
   const pr = e.target.closest('[data-print-round]'); if (pr) { printRound(pr.dataset.printRound); return; }
   const dl = e.target.closest('[data-det]');
   if (dl) { const d = document.getElementById('det-' + dl.dataset.det); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
@@ -2269,11 +2365,11 @@ document.addEventListener('click', e => {
     route(true); return;
   }
   const del = e.target.closest('[data-del]');
-  if (del) { const key = del.closest('table.sheet').dataset.sheet; const row = S[key][+del.dataset.del]; if (!row || !canEdit(key, row)) return; S[key].splice(+del.dataset.del, 1); removeRow(key, row); mountSheet(key); toast('Row deleted'); return; }
+  if (del) { const key = del.closest('table.sheet').dataset.sheet; const row = S[key][+del.dataset.del]; if (!row || !canEdit(key, row)) return; trashRows([{ key, row }], sheetLabel(key) + ': ' + (rowText(key, row) || 'empty line')).then(() => { mountSheet(key); }); mountSheet(key); toast('Line deleted · the owner can restore it in Setup → Deleted items'); return; }
   if (e.target.id === 'uploadLocalBtn') { let d = null; try { d = JSON.parse(localStorage.getItem('somzam-live')); } catch (err) { d = null; } if (d) importData(d, 'this browser'); return; }
   if (e.target.id === 'logoutBtn') { sb.auth.signOut().finally(() => location.reload()); return; }
   if (e.target.id === 'backupBtn') {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(withTrash(S), null, 1)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'zamnor-backup-' + todayStr() + '.json'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000); toast('Backup downloaded'); return;
   }
