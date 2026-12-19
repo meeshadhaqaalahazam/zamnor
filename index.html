@@ -1258,7 +1258,7 @@ V.advances = () => head('Advances given', 'Money paid to a customer before they 
 V.intake = () => head('Minerals brought in', 'A customer brings minerals. The open advance, transport, machine cost and any private payment are taken off, and you see what to pay.') + `
   <div class="legend-row"><span><i style="background:var(--surface)"></i>You type</span><span><i style="background:var(--calc)"></i>Calculated</span>
   <span>Pay to customer = minerals × K ${num(S.settings.buyPrice).toLocaleString('en-US')} − open advance (taken off automatically) − transport − machine cost (K ${num(S.settings.machineCost).toLocaleString('en-US')}) − private payment. Below zero = the rest stays as advance (see "Advance left after").</span>
-  <span><b>Part from one machine, more coming?</b> Choose "Later (more coming)" under "All in? Settle". Nothing is paid and the advance is not taken off yet. When the last part comes, choose "Now": all parts are added up and settled in one go. No more parts coming? Press "Settle now" on the customer's page.</span></div>` + sheetBlock('intake', 'Add minerals brought in');
+  <span><b>Part from one machine, more coming?</b> Choose "Later (more coming)" under "All in? Settle". Nothing is paid and the advance is not taken off yet. When the last part comes, choose "Now": all parts are added up and settled in one go. No more parts coming? Press "Settle now" on the customer's page.</span></div>` + openRoundsTable('Taken in total = advances + transport + private payment given so far. Click a name for the full receipt.') + sheetBlock('intake', 'Add minerals brought in');
 
 // latest date of a list and the total on that date: { date, total }
 const lastOf = (rs, f) => { const d = rs.map(r => r.date || '').filter(Boolean).sort().pop(); return d ? { date: d, total: sum(rs.filter(r => r.date === d), f) } : null; };
@@ -1403,6 +1403,31 @@ function roundsHtml(k, intakeD) {
   const inR = d => (!custFrom || d >= custFrom) && (!custTo || d <= custTo);
   const shown = all.filter(({ R }) => R.open || !(custFrom || custTo) || inR(R.on || '')).reverse();
   return shown.length ? shown.map(({ R, n }) => roundCard(R, n, name)).join('') : `<div class="card">${noneP('No rounds in these dates.')}</div>`;
+}
+// The round that is still open for a customer (advances and parts since the last settlement)
+function openRoundOf(name) {
+  const k = norm(name), rs = customerRounds(k, deriveIntake().rows), R = rs[rs.length - 1];
+  return R && R.open ? R : { carry: R ? R.d.left || 0 : 0, advs: [], items: [], open: true };
+}
+function roundSum(R) {
+  const rows = R.items.map(i => S.intake[i]), advSum = sum(R.advs, e => num(e.a.amount));
+  const dates = [...R.advs.map(e => e.date), ...rows.map(r => r.date)].filter(Boolean).sort();
+  const t = { n: rows.length, g: sum(rows, r => num(r.grams)), value: sum(rows, r => num(r.grams) * num(r.price)), tr: sum(rows, r => num(r.transport)), mc: sum(rows, r => num(r.mc)), pv: sum(rows, r => num(r.priv)),
+    machines: rows.filter(r => num(r.mc)).length, visits: rows.filter(r => num(r.transport)).length, advSum, advN: R.advs.filter(e => !e.start).length, carry: R.carry, owes: R.carry + advSum, since: dates[0] || '' };
+  t.taken = t.owes + t.tr + t.pv; t.pay = t.value - t.owes - t.tr - t.mc - t.pv;
+  return t;
+}
+// Every customer with parts waiting: the whole open round on one line
+function openRoundsTable(note) {
+  const list = customerNames().map(n => ({ name: n, R: openRoundOf(n) })).filter(x => x.R.items.length).map(x => ({ name: x.name, ...roundSum(x.R) })).sort((a, b) => a.since.localeCompare(b.since));
+  if (!list.length) return '';
+  return `<div class="card"><h2>Waiting for the rest (rounds not settled yet)</h2>${dataTable([
+    { h: 'Customer', f: r => `<b>${custLink(r.name)}</b>` }, { h: 'Since', f: r => dshort(r.since) },
+    { h: 'Parts', num: 1, f: r => r.n }, { h: 'Minerals so far', num: 1, f: r => G(r.g) },
+    { h: 'Advances', num: 1, f: r => K0(r.owes) }, { h: 'Transport + private', num: 1, f: r => K0(r.tr + r.pv) },
+    { h: 'Taken in total', num: 1, f: r => `<b class="c-out">${K0(r.taken)}</b>` },
+    { h: 'If settled now', num: 1, f: r => r.pay >= 0 ? `pay <b class="c-in">${K0(r.pay)}</b>` : `owes <b class="c-out">${K0(-r.pay)}</b>` }
+  ], list, ['Total', '', sum(list, r => r.n), G(sum(list, r => r.g)), K0(sum(list, r => r.owes)), K0(sum(list, r => r.tr + r.pv)), K0(sum(list, r => r.taken)), ''])}<p class="note" style="margin:8px 0 0">${note}</p></div>`;
 }
 function printRound(n) {
   const card = document.querySelector(`[data-round="${n}"]`); if (!card) return;
@@ -1629,27 +1654,25 @@ function qPreview() {
       return who + ln('Owes now', K0(open)) + ln('+ This advance', K0(a)) + ln('= Owes after', K0(open + a), 'big') + boxes;
     }
     const value = num(Q.grams) * num(Q.price), tr = num(Q.transport), mc = num(Q.mc), pv = num(Q.priv);
-    const W = waitingParts()[norm(name)];
-    if (qLater()) {
-      const n = (W ? W.idx.length : 0) + 1, g = (W ? W.grams : 0) + num(Q.grams);
-      return who + `<div class="adv note">Part from one machine. It goes into the stock, but <b>nothing is paid to the customer and the advance is not taken off yet</b>. When the last machine is done, enter that part with "Yes – settle now".</div>` +
-        (W ? ln(`Waiting already (${W.idx.length} part${W.idx.length === 1 ? '' : 's'})`, G(W.grams)) : '') + ln('+ This part', G(num(Q.grams))) + ln(`= Waiting after (${n} part${n === 1 ? '' : 's'})`, G(g), 'big') +
-        (tr || pv ? ln('Paid now in cash: transport / private', K0(tr + pv)) : '') + boxes;
-    }
-    if (W) {
-      const gg = W.grams + num(Q.grams), gv = W.value + value, gtr = W.tr + tr, gmc = W.mc + mc, gpv = W.pv + pv, n = W.idx.length + 1;
-      const pay = gv - open - gtr - gmc - gpv;
-      return who + `<div class="adv note">Last part: settles all ${n} parts together.</div>` +
-        ln(`Waiting parts ${G(W.grams)} + this ${G(num(Q.grams))} = ${G(gg)} × K ${num(Q.price).toLocaleString('en-US')}`, K0(gv)) + ln('− Open advance (taken off)', '− ' + K0(open)) +
-        (gtr ? ln('− Transport (every visit)', '− ' + K0(gtr)) : '') + (gmc ? ln(`− Machine cost (${n} machines)`, '− ' + K0(gmc)) : '') + (gpv ? ln('− Private payment', '− ' + K0(gpv)) : '') +
-        ln('= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
-        ln('Advance left after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
-    }
-    const pay = value - open - tr - mc - pv;
-    return who + ln(`Minerals ${G(num(Q.grams))} × K ${num(Q.price).toLocaleString('en-US')}`, K0(value)) + ln('− Open advance (taken off)', '− ' + K0(open)) +
-      (tr ? ln('− Transport', '− ' + K0(tr)) : '') + (mc ? ln('− Machine cost', '− ' + K0(mc)) : '') + (pv ? ln('− Private payment', '− ' + K0(pv)) : '') +
-      ln('= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
-      ln('Advance left after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
+    const R = openRoundOf(name), T = roundSum(R), later = qLater();
+    const g = T.g + num(Q.grams), v = T.value + value, ttr = T.tr + tr, tmc = T.mc + mc, tpv = T.pv + pv;
+    const nParts = T.n + 1, nMach = T.machines + (mc ? 1 : 0), visits = T.visits + (tr ? 1 : 0);
+    const pay = v - T.owes - ttr - tmc - tpv, s_ = n => n === 1 ? '' : 's';
+    const advLines = R.advs.slice(-6).map(e => ln(`&nbsp;&nbsp;${e.start ? 'Owed before the start' : 'Advance ' + dshort(e.date)}`, K0(num(e.a.amount)))).join('') + (R.advs.length > 6 ? ln(`&nbsp;&nbsp;… ${R.advs.length - 6} more`, '') : '');
+    return who +
+      (later ? `<div class="adv note">Part from one machine. It goes into the stock, but <b>nothing is paid to the customer and the advance is not taken off yet</b>. When the last machine is done, enter that part with "Yes – settle now".</div>`
+        : T.n ? `<div class="adv note">Last part: settles all ${nParts} parts of this round together.</div>` : '') +
+      `<div class="ln"><span><b>This round so far</b>${T.since ? ' · since ' + dshort(T.since) : ''}</span><span></span></div>` +
+      (R.carry ? ln('Still owed from the round before', K0(R.carry)) : '') + advLines +
+      ln(`Advances taken this round (${T.advN})`, K0(T.advSum)) +
+      ln('Transport given in cash' + (tr ? ' (incl. this)' : ''), K0(ttr)) + (tpv ? ln('Private payment given' + (pv ? ' (incl. this)' : ''), K0(tpv)) : '') +
+      ln(`= Customer has taken in total${R.carry ? ' (incl. owed before)' : ''}`, `<b class="c-out">${K0(T.owes + ttr + tpv)}</b>`, 'big') +
+      `<div class="ln" style="margin-top:8px"><span><b>Settlement${later ? ' if this were the last part' : ''}</b></span><span></span></div>` +
+      ln(`Minerals ${T.n ? `${T.n} part${s_(T.n)} ${G(T.g)} + ` : ''}this ${G(num(Q.grams))} = ${G(g)} × K ${num(Q.price).toLocaleString('en-US')}`, K0(v)) +
+      ln('− All advances' + (R.carry ? ' (incl. owed before)' : ''), '− ' + K0(T.owes)) +
+      (ttr ? ln(`− Transport (${visits} visit${s_(visits)})`, '− ' + K0(ttr)) : '') + (tmc ? ln(`− Machine cost (${nMach} machine${s_(nMach)})`, '− ' + K0(tmc)) : '') + (tpv ? ln('− Private payment', '− ' + K0(tpv)) : '') +
+      ln(later ? '= Would pay to customer' : '= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
+      ln(later ? 'Would still owe after' : 'Advance left after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
   }
   if (qType === 'sale') {
     const g = num(Q.grams), t = num(Q.total);
@@ -1759,7 +1782,6 @@ V.today = () => {
   const intakeD = deriveIntake().rows;
   const lines = [...day];
   S.intake.forEach((r, i) => { const x = intakeD[i]; if (r.date === D && x && !x.partOut && (x.waiting || x.settledBy !== undefined || !x.cashOut)) lines.push({ date: D, what: x.waiting || x.settledBy !== undefined ? 'Minerals part' : 'Minerals bought', who: r.customer, inn: 0, out: 0, noCash: G(num(r.grams)) + (x.waiting ? ' · waiting for the rest' : x.settledBy !== undefined ? ' · settled' : ' · all off advance') }); });
-  const WL = Object.values(waitingParts()).sort((a, b) => a.from.localeCompare(b.from));
   const top = customerNames().map(n => ({ name: n, owe: bal[norm(n)] || 0 })).filter(c => c.owe > 0).sort((a, b) => b.owe - a.owe).slice(0, 8);
   const btns = Object.entries(QUICK).filter(([, q]) => canAdd(q.key)).map(([t, q]) =>
     `<button class="qbtn ${q.cls}${qType === t ? ' on' : ''}" data-quick="${t}"><b>+ ${q.b}</b><span>${q.s}</span></button>`).join('');
@@ -1784,10 +1806,7 @@ V.today = () => {
       { h: 'Customer', f: c => `<b>${custLink(c.name)}</b>` }, { h: 'Open advance', num: 1, f: c => `<span class="c-out">${K0(c.owe)}</span>` }
     ], top) : noneP('Nobody owes us anything.')}</div>
   </div>
-  ${WL.length ? `<div class="card"><h2>Waiting for the rest (parts not settled yet)</h2>${dataTable([
-      { h: 'Customer', f: w => `<b>${custLink(w.name)}</b>` }, { h: 'Since', f: w => dshort(w.from) }, { h: 'Parts', num: 1, f: w => w.idx.length },
-      { h: 'Minerals so far', num: 1, f: w => G(w.grams) }, { h: 'Open advance', num: 1, f: w => K0(bal[norm(w.name)] || 0) }
-    ], WL)}<p class="note" style="margin:8px 0 0">Click a name to see what settling now would give, or to press Settle now.</p></div>` : ''}`;
+  ${openRoundsTable('Taken in total = advances + transport + private payment given so far. Click a name for the receipt or to press Settle now.')}`;
 };
 
 
