@@ -540,6 +540,8 @@ const allMonths = () => [...new Set([...S.sales, ...S.cashIn, ...S.intake, ...S.
 // ================= Spreadsheet engine =================
 const EXP_CATS = ['Food', 'Fuel', 'Gas', 'Transport', 'Machine repair', 'Staff advance', 'Other'];
 const machineNos = () => S.machines.map(m => m.no).filter(Boolean);
+// Machine choices for a delivery: always M1–M5, plus any other machine set up in Setup
+const machineChoices = () => [...new Set(['M1', 'M2', 'M3', 'M4', 'M5', ...machineNos()])];
 const SHEETS = {
   sales: {
     cols: [
@@ -616,7 +618,7 @@ const SHEETS = {
       { k: 'date', h: 'Date', t: 'date', w: 145 },
       { k: 'customer', h: 'Customer name', t: 'text', list: 'l-customers', w: 200 },
       { k: 'grams', h: 'Minerals (g)', t: 'num', w: 105, total: 'g' },
-      { k: 'machine', h: 'Machine', t: 'select', opts: () => S.machines.map(m => m.no), w: 95 },
+      { k: 'machine', h: 'Machine', t: 'select', opts: () => machineChoices(), w: 95 },
       { k: 'price', h: 'Price per g (K)', t: 'num', w: 115 },
       { k: 'value', h: 'Minerals value', t: 'calc', f: 'K', total: 'K', w: 135 },
       { k: 'adv', h: '− Open advance (auto)', t: 'calc', f: 'K', w: 165 },
@@ -1613,7 +1615,7 @@ function qFormHtml() {
   if (!qType) return '';
   const f = qField;
   const fields = {
-    intake: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('grams', 'Minerals (g)', 'num', 'placeholder="e.g. 4.2"'), f('machine', 'Machine (optional)', 'select', ['', ...S.machines.map(m => m.no)]),
+    intake: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('grams', 'Minerals (g)', 'num', 'placeholder="e.g. 4.2"'), f('machine', 'Machine (optional)', 'select', ['', ...machineChoices()]),
       f('price', 'Price per g (K)', 'num'), f('transport', 'Transport (K)', 'num', 'placeholder="0"'), f('mc', 'Machine cost (K)', 'num'), f('priv', 'Private payment (K)', 'num', 'placeholder="0"'), f('settle', 'All minerals in?', 'select', SETTLE_OPTS)],
     advance: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('amount', 'Advance (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')],
     expense: [f('date', 'Date', 'date'), f('category', 'Category', 'select', EXP_CATS.filter(c => c !== 'Staff advance')), f('desc', 'What was it for', 'text', 'placeholder="e.g. 30 ltr diesel"'), f('amount', 'Amount (K)', 'num')],
