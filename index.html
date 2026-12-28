@@ -509,7 +509,7 @@ function deriveMachineMilk() {
 }
 
 const deriveRows = {
-  intake: () => deriveIntake().rows.map(d => d && d.waiting ? { ...d, pay: 'Waiting – settle later', left: d.left } : d),
+  intake: () => deriveIntake().rows.map(d => !d ? d : { ...d, stillOwes: d.total, ...(d.waiting ? { pay: 'Waiting – settle later' } : {}) }),
   sales: () => S.sales.map(r => ({ total: num(r.grams) * num(r.price) })),
   counts: () => {
     const out = S.counts.map(() => ({}));
@@ -679,6 +679,7 @@ const SHEETS = {
           : d.waiting || d.settledBy !== undefined ? 'cash given today, if any' : 'empty = 0' + (d.auto > 0.005 ? ' · settles at ' + K0(d.auto) : ''),
         warn: (d, row) => d && row && !row.typed && !d.waiting && d.settledBy === undefined && !isBlank(row.payManual) && num(row.payManual) < Math.max(0, d.auto || 0) - 0.005 ? `Old row: less than ${K0(Math.max(0, d.auto || 0))} is not possible, ${K0(Math.max(0, d.auto || 0))} is counted.` : '' },
       { k: 'total', h: 'Total taken after minerals (open + money today + costs − minerals)', t: 'calc', f: 'bal', w: 250, strong: 1 },
+      { k: 'stillOwes', h: 'Still owes after', t: 'calc', f: 'owes', w: 190 },
       { k: 'transport', h: '− Transport', t: 'num', w: 105, total: 'K' },
       { k: 'mc', h: '− Machine cost', t: 'num', w: 120, total: 'K' },
       { k: 'priv', h: '− Private payment', t: 'num', w: 135, total: 'K' },
@@ -724,6 +725,7 @@ function fmtCell(f, v) {
   if (f === 'pay') return v < 0 ? 'K 0.00 (all off advance)' : K(v);
   if (f === 'lost') return lostText(v);
   if (f === 'bal') return balWords(v);
+  if (f === 'owes') return v > 0.005 ? K(v) : v < -0.005 ? 'K 0 (we owe ' + K0(-v) + ')' : K(0);
   if (f === 'dK' || f === 'dG') { const t = f === 'dK' ? K0 : G; return Math.abs(v) < 0.005 ? 'matches' : (v < 0 ? 'short ' : '+ ') + t(Math.abs(v)); }
   return esc(v);
 }
@@ -761,7 +763,7 @@ function refreshSheet(key) {
       const c = sh.cols.find(x => x.k === td.dataset.calc);
       const v = (D[+td.dataset.r] || {})[c.k];
       td.textContent = fmtCell(c.f, v).replace(/&amp;/g, '&');
-      td.classList.toggle('owe', (c.f === 'pay' && v < 0) || (c.f === 'bal' && v > 0.005) || (c.f === 'lost' && v > 0) || ((c.f === 'dK' || c.f === 'dG') && v < -0.005));
+      td.classList.toggle('owe', (c.f === 'pay' && v < 0) || ((c.f === 'bal' || c.f === 'owes') && v > 0.005) || (c.f === 'lost' && v > 0) || ((c.f === 'dK' || c.f === 'dG') && v < -0.005));
     });
     sh.cols.filter(c => c.ph || c.warn).forEach(c => table.querySelectorAll(`input[data-k="${c.k}"]`).forEach(inp => {
       const r = +inp.dataset.r, d = D[r], row = S[key][r];
@@ -1470,6 +1472,7 @@ function roundCard(R, n, name) {
     (mc ? ln(`+ Machine cost (${machines} machine${machines === 1 ? '' : 's'})`, K0(mc)) : '') +
     ln(`− Minerals ${G(g)} × K ${prices.length === 1 ? prices[0].toLocaleString('en-US') : '…'}`, '− ' + K0(value)) +
     ln(R.open ? '= If settled now with no money today' : '= Total taken after minerals', word(after), 'big') +
+    ln(R.open ? 'Would still owe after' : 'Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : 'K 0') +
     (R.open && after < -0.005 ? `<p class="note" style="margin:6px 0 0">To settle at K 0, give the customer ${K0(-after)} when you settle.</p>` : '');
   return `<div class="card round${R.open ? ' count-todo' : ''}" data-round="${n}">
     <h2>${esc(name)} · Round ${n}${span ? ' · ' + span : ''} ${head2}<span class="actions no-print" style="margin-left:auto"><button class="btn" data-print-round="${n}">Print</button></span></h2>
@@ -1827,6 +1830,7 @@ function qPreview() {
           (T.mc + mc ? ln(`+ Machine cost (${nMach} machine${s_(nMach)})`, K0(T.mc + mc)) : '') +
           ln(`− Minerals ${T.n ? `${T.n} part${s_(T.n)} ${G(T.g)} + ` : ''}this ${G(num(Q.grams))} = ${G(g)} × K ${num(Q.price).toLocaleString('en-US')}`, '− ' + K0(v)) +
           ln('= Total taken after minerals', word(after), 'big') +
+          ln('Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : 'K 0') +
           (after0 < -0.005 ? `<div class="adv note">To settle at K 0, type ${K0(-after0)} under "Money today".</div>` : '')) +
       (() => { return '';       })() + boxes;
   }
