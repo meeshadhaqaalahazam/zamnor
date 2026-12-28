@@ -413,7 +413,7 @@ function deriveIntake(upTo) {
       p.push(e.i);
       // Given so far this round = open advance (incl. owed before) + transport + private of every part up to this one
       const given = (bal[c] || 0) + p.reduce((t, j) => t + num(S.intake[j].transport) + num(S.intake[j].priv), 0);
-      out[e.i] = { value, adv: 0, pay: 0, given, left: bal[c] || 0, cashOut: tr + pv, partOut: tr + pv, payOut: 0, waiting: true, status: 'Waiting · part ' + p.length };
+      out[e.i] = { value, adv: 0, pay: 0, given, left: given, cashOut: tr + pv, partOut: tr + pv, payOut: 0, waiting: true, status: 'Waiting · part ' + p.length };
       return;
     }
     // Settle: this row together with every part still waiting for this customer, in one calculation.
@@ -428,8 +428,16 @@ function deriveIntake(upTo) {
       parts: parts.length, group: parts.length ? { grams: gg, value: gv, tr: gtr, mc: gmc, pv: gpv } : null,
       status: parts.length ? `Settles ${parts.length + 1} parts · ${G(gg)}` + (e.r.settledOn && e.r.settledOn !== e.r.date ? ' · settled ' + dshort(e.r.settledOn) : '') : '' };
   });
-  return { rows: out, bal };
+  // What each customer owes us now = open advance + transport and private payment given on parts not settled yet
+  const owed = {}, owe = {};
+  new Set([...Object.keys(bal), ...Object.keys(pend)]).forEach(c => {
+    const p = pend[c] || [], o = { adv: bal[c] || 0, tr: p.reduce((t, j) => t + num(S.intake[j].transport), 0), pv: p.reduce((t, j) => t + num(S.intake[j].priv), 0) };
+    o.total = o.adv + o.tr + o.pv; owed[c] = o; owe[c] = o.total;
+  });
+  return { rows: out, bal, owe, owed };
 }
+// "K 7,100 (advance 6,000 · transport 600 · private 500)"
+const owedText = o => !o || !o.total ? '' : [o.adv ? 'advance ' + K0(o.adv) : '', o.tr ? 'transport ' + K0(o.tr) : '', o.pv ? 'private ' + K0(o.pv) : ''].filter(Boolean).join(' · ');
 const isPart = r => /^later/i.test(String(r.settle || ''));
 // Parts still waiting to be settled, per customer: { key: { name, idx: [...], grams, value, tr, mc, pv, from } }
 function waitingParts() {
@@ -642,7 +650,7 @@ const SHEETS = {
       { k: 'settle', h: 'All in? Settle', t: 'select', opts: ['Now', 'Later (more coming)'], w: 175 },
       { k: 'given', h: 'Given so far this round (advance + transport + private)', t: 'calc', f: 'K', w: 210 },
       { k: 'pay', h: 'Pay to customer', t: 'calc', f: 'pay', total: 'pay', w: 170 },
-      { k: 'left', h: 'Advance left after', t: 'calc', f: 'K', w: 150 },
+      { k: 'left', h: 'Still owes after (advance + transport + private)', t: 'calc', f: 'K', w: 200 },
       { k: 'status', h: 'Parts', t: 'calc', f: 'text', w: 220 }
     ],
     blank: () => ({ date: todayStr(), customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '', settle: 'Now' })
@@ -798,12 +806,12 @@ const kpiLink = (href, label, value, note, cls = '') => `<a class="card kpi" hre
 
 function nowKpis() {
   const cash = cashMoves().now, st = stockMoves().now, milk = milkMoves().now;
-  const owe = sum(Object.values(deriveIntake().bal), v => v);
+  const owe = sum(Object.values(deriveIntake().owe), v => v);
   return `<div class="grid g-kpi">
     ${kpiLink('#cash', 'Cash at the shop now', K0(cash), 'After every payment and sale', cash < 0 ? 'c-out' : '')}
     ${kpiLink('#stock', 'Minerals in stock', G(st), 'After every sale')}
     ${kpiLink('#milk', 'Milk in stock', G(milk), 'Available, after what came back from the machines')}
-    ${kpiLink('#balances', 'Customers still owe us', K0(owe), 'Open advances', 'c-out')}
+    ${kpiLink('#balances', 'Customers still owe us', K0(owe), 'Advances + transport + private given', 'c-out')}
   </div>`;
 }
 
@@ -1046,10 +1054,11 @@ function balanceOfDay(D) {
   ];
   // customers: what they owe in the morning and at the end of the day
   const owe = b => sum(Object.values(b), v => v);
-  const bM = deriveIntake(shiftDay(D, -1)).bal, bE = deriveIntake(D).bal;
-  const advToday = sum(S.advances.filter(a => a.date === D), a => num(a.amount));
+  const bM = deriveIntake(shiftDay(D, -1)).owe, bE = deriveIntake(D).owe;
+  const partsToday = sum(S.intake.filter(r => r.date === D && isPart(r)), r => num(r.transport) + num(r.priv));
+  const advToday = sum(S.advances.filter(a => a.date === D), a => num(a.amount)) + partsToday;
   const oM = owe(bM), oE = owe(bE);
-  rows.push({ label: 'Customers owe us (K)', href: '#balances', m: oM, inn: advToday, out: oM + advToday - oE, end: oE, fmt: K0, inNote: 'new advances', outNote: 'taken off when they brought minerals' });
+  rows.push({ label: 'Customers owe us (K)', href: '#balances', m: oM, inn: advToday, out: oM + advToday - oE, end: oE, fmt: K0, inNote: 'new advances' + (partsToday ? ' + transport / private on parts' : ''), outNote: 'taken off when they brought minerals' });
   const sign = (v, f, c) => v ? `<span class="${c}">${c === 'c-in' ? '+' : '−'} ${f(v)}</span>` : '<span class="note">0</span>';
   // per machine and per customer, only what moved today
   const mm = deriveMachineMilk();
@@ -1128,7 +1137,7 @@ V['report-day'] = () => {
     <div class="card kpi"><span class="label">Milk in stock</span><span class="value">${G(milkEnd)}</span><span class="note">End of day · was ${G(milkStart)}</span></div>
     <div class="card kpi"><span class="label">Milk lost today</span><span class="value ${sum(perMachine, r => r.lost) > 0 ? 'c-out' : ''}">${lostText(sum(perMachine, r => r.lost))}</span><span class="note">${G(sum(perMachine, r => r.inn))} in · ${G(sum(perMachine, r => r.out))} out</span></div>
     <div class="card kpi"><span class="label">Minerals in stock</span><span class="value">${G(minEnd)}</span><span class="note">End of day · was ${G(minStart)}</span></div>
-    <div class="card kpi"><span class="label">Customers still owe us</span><span class="value c-out">${K0(sum(Object.values(deriveIntake().bal), v => v))}</span><span class="note">Open advances now</span></div>
+    <div class="card kpi"><span class="label">Customers still owe us</span><span class="value c-out">${K0(sum(Object.values(deriveIntake().owe), v => v))}</span><span class="note">Advances + transport + private given, now</span></div>
   </div>
 
   ${card('Money in and out (cash)', dayMoves.length ? dataTable([
@@ -1281,7 +1290,7 @@ V.intake = () => head('Minerals brought in', 'A customer brings minerals. The op
 const lastOf = (rs, f) => { const d = rs.map(r => r.date || '').filter(Boolean).sort().pop(); return d ? { date: d, total: sum(rs.filter(r => r.date === d), f) } : null; };
 const ago = d => { const t = todayStr(); if (d === t) return 'today'; if (d === shiftDay(t, -1)) return 'yesterday'; return dshort(d); };
 V.balances = () => {
-  const { rows, bal } = deriveIntake(), WP = waitingParts();
+  const { rows, owe: bal, owed } = deriveIntake(), WP = waitingParts();
   const names = {};
   [...S.startAdv.map(r => r.customer), ...S.advances.map(r => r.customer), ...S.intake.map(r => r.customer)].forEach(n => { if (String(n || '').trim()) names[norm(n)] = n.trim(); });
   const list = Object.keys(names).map(k => ({
@@ -1289,7 +1298,7 @@ V.balances = () => {
     adv: sum([...S.startAdv, ...S.advances].filter(r => norm(r.customer) === k), r => num(r.amount)),
     grams: sum(S.intake.filter(r => norm(r.customer) === k), r => num(r.grams)),
     paid: sum(S.intake.map((r, i) => ({ r, d: rows[i] })).filter(x => norm(x.r.customer) === k), x => Math.max(0, x.d ? x.d.pay : 0)),
-    owe: bal[k] || 0,
+    owe: bal[k] || 0, owed: owed[k],
     wait: (WP[k] || {}).grams || 0,
     lastAdv: lastOf(S.advances.filter(r => norm(r.customer) === k), r => num(r.amount)),
     lastIn: lastOf(S.intake.filter(r => norm(r.customer) === k), r => num(r.grams))
@@ -1301,8 +1310,9 @@ V.balances = () => {
       { h: 'Last brought', f: r => r.lastIn ? `${G(r.lastIn.total)} <span class="note">${ago(r.lastIn.date)}</span>` : '' },
       { h: 'All advances', num: 1, f: r => K0(r.adv) }, { h: 'All brought', num: 1, f: r => G(r.grams) },
       { h: 'Paid', num: 1, f: r => K0(r.paid) }, { h: 'Owes us', num: 1, f: r => r.owe > 0 ? chip(K0(r.owe), 'out') : chip('Nothing', 'in') },
+      { h: 'What was given (owed)', f: r => r.owe > 0 ? `<span class="note">${owedText(r.owed)}</span>` : '' },
       { h: 'Waiting', num: 1, f: r => r.wait ? chip(G(r.wait), 'warn') : '' }
-    ], list, ['Total', '', '', K0(sum(list, r => r.adv)), G(sum(list, r => r.grams)), K0(sum(list, r => r.paid)), K0(sum(list, r => r.owe)), G(sum(list, r => r.wait))])}</div>
+    ], list, ['Total', '', '', K0(sum(list, r => r.adv)), G(sum(list, r => r.grams)), K0(sum(list, r => r.paid)), K0(sum(list, r => r.owe)), `<span class="note">${owedText({ adv: sum(list, r => (r.owed || {}).adv || 0), tr: sum(list, r => (r.owed || {}).tr || 0), pv: sum(list, r => (r.owed || {}).pv || 0), total: 1 })}</span>`, G(sum(list, r => r.wait))])}</div>
     <div class="card"><h2>Balances from before the start</h2><p class="note" style="margin:0 0 10px">Customers who already owed an advance before you started with Zamnor. They are added to the list above.</p>${sheetBlock('startAdv', 'Add customer')}</div>`;
 };
 
@@ -1342,7 +1352,7 @@ V.customer = () => {
     <div class="card kpi"><span class="label">Minerals brought</span><span class="value">${G(sum(ins, e => num(e.r.grams)))}</span><span class="note">${ins.length} time${ins.length === 1 ? '' : 's'} · worth ${K0(sum(ins, e => e.d.value || 0))}</span></div>
     <div class="card kpi"><span class="label">Advances given</span><span class="value">${K0(sum(advs, e => e.adv))}</span><span class="note">${advs.length} advance${advs.length === 1 ? '' : 's'}</span></div>
     <div class="card kpi"><span class="label">Paid to customer</span><span class="value">${K0(sum(ins, e => Math.max(0, e.d.pay || 0)))}</span><span class="note">After advance, transport, machine cost, private</span></div>
-    <div class="card kpi"><span class="label">Still owes us now</span><span class="value ${bal > 0 ? 'c-out' : 'c-in'}">${K0(bal)}</span><span class="note">${bal > 0 ? 'Taken off next time they bring minerals' : 'Nothing open'}</span></div>
+    <div class="card kpi"><span class="label">Still owes us now</span><span class="value ${bal > 0 ? 'c-out' : 'c-in'}">${K0(bal)}</span><span class="note">${bal > 0 ? (owedText(deriveIntake().owed[k]) || 'Taken off next time they bring minerals') + '<br>Taken off when they are settled' : 'Nothing open'}</span></div>
   </div>
   ${roundsHtml(k, intakeD)}
   <details class="card det"><summary><b>Every line, step by step</b> <span class="note">(all advances and deliveries in date order)</span></summary><div>${list.length ? dataTable([
@@ -1708,11 +1718,11 @@ function qPreview() {
   if (qType === 'intake' || qType === 'advance') {
     const name = String(Q.customer || '').trim();
     if (!name) return `<div class="adv note">Type the customer's name. Their open advance shows here and is taken off automatically.</div>`;
-    const open = openAdvance(name, Q.date);
-    const who = `<div class="adv"><b>${esc(name)}</b> ${knownCustomer(name) ? '' : chip('New customer', 'warn')} · open advance now: <b class="${open > 0 ? 'c-out' : ''}">${K0(open)}</b></div>`;
+    const open = openAdvance(name, Q.date), ow = deriveIntake(Q.date).owed[norm(name)], oweNow = ow ? ow.total : 0;
+    const who = `<div class="adv"><b>${esc(name)}</b> ${knownCustomer(name) ? '' : chip('New customer', 'warn')} · owes us now: <b class="${oweNow > 0 ? 'c-out' : ''}">${K0(oweNow)}</b>${oweNow > 0 ? ` <span class="note">(${owedText(ow)})</span>` : ''}</div>`;
     if (qType === 'advance') {
       const a = num(Q.amount);
-      return who + ln('Owes now', K0(open)) + ln('+ This advance', K0(a)) + ln('= Owes after', K0(open + a), 'big') + boxes;
+      return who + ln('Owes now', K0(oweNow)) + ln('+ This advance', K0(a)) + ln('= Owes after', K0(oweNow + a), 'big') + boxes;
     }
     const value = num(Q.grams) * num(Q.price), tr = num(Q.transport), mc = num(Q.mc), pv = num(Q.priv);
     const R = openRoundOf(name), T = roundSum(R), later = qLater();
@@ -1733,7 +1743,7 @@ function qPreview() {
       ln('− All advances' + (R.carry ? ' (incl. owed before)' : ''), '− ' + K0(T.owes)) +
       (ttr ? ln(`− Transport (${visits} visit${s_(visits)})`, '− ' + K0(ttr)) : '') + (tmc ? ln(`− Machine cost (${nMach} machine${s_(nMach)})`, '− ' + K0(tmc)) : '') + (tpv ? ln('− Private payment', '− ' + K0(tpv)) : '') +
       ln(later ? '= Would pay to customer' : '= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
-      ln(later ? 'Would still owe after' : 'Advance left after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
+      ln(later ? 'Would still owe after' : 'Still owes after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
   }
   if (qType === 'sale') {
     const g = num(Q.grams), t = num(Q.total);
@@ -1836,20 +1846,20 @@ async function saveMorningCount() {
 
 V.today = () => {
   const D = todayStr();
-  const cash = cashMoves(), bal = deriveIntake().bal;
+  const cash = cashMoves(), { owe: bal, owed } = deriveIntake();
   const owe = sum(Object.values(bal), v => v);
   const day = cash.moves.filter(x => x.date === D && !x.count);
   const inn = sum(day, x => x.inn), out = sum(day, x => x.out);
   const intakeD = deriveIntake().rows;
   const lines = [...day];
   S.intake.forEach((r, i) => { const x = intakeD[i]; if (r.date === D && x && !x.partOut && (x.waiting || x.settledBy !== undefined || !x.cashOut)) lines.push({ date: D, what: x.waiting || x.settledBy !== undefined ? 'Minerals part' : 'Minerals bought', who: r.customer, inn: 0, out: 0, noCash: G(num(r.grams)) + (x.waiting ? ' · waiting for the rest' : x.settledBy !== undefined ? ' · settled' : ' · all off advance') }); });
-  const top = customerNames().map(n => ({ name: n, owe: bal[norm(n)] || 0 })).filter(c => c.owe > 0).sort((a, b) => b.owe - a.owe).slice(0, 8);
+  const top = customerNames().map(n => ({ name: n, owe: bal[norm(n)] || 0, owed: owed[norm(n)] })).filter(c => c.owe > 0).sort((a, b) => b.owe - a.owe).slice(0, 8);
   const btns = Object.entries(QUICK).filter(([, q]) => canAdd(q.key)).map(([t, q]) =>
     `<button class="qbtn ${q.cls}${qType === t ? ' on' : ''}" data-quick="${t}"><b>+ ${q.b}</b><span>${q.s}</span></button>`).join('');
   return head('Today', dlong(D) + '. Press a button, fill in 2–4 boxes and Save. Advances and the cash at the shop are updated automatically. The whole month: Reports → Monthly.') + `
   <div class="grid g-kpi" id="todayKpis">
     ${kpiLink('#cash', 'Cash at the shop', K0(cash.now), 'After every entry', cash.now < 0 ? 'c-out' : '')}
-    ${kpiLink('#balances', 'Customers owe us', K0(owe), 'Open advances')}
+    ${kpiLink('#balances', 'Customers owe us', K0(owe), 'Advances + transport + private given')}
     ${kpiLink('#stock', 'Minerals in stock', G(stockMoves().now), 'After every sale')}
     ${kpiLink('#milk', 'Milk in stock', G(milkMoves().now), 'After the machines')}
     ${kpiLink('#report-day', 'Money in today', '+ ' + K0(inn), 'Daily report', 'c-in')}
@@ -1864,7 +1874,7 @@ V.today = () => {
       { h: 'In', num: 1, f: r => r.inn ? `<span class="c-in">+ ${K0(r.inn)}</span>` : '' }, { h: 'Out', num: 1, f: r => r.out ? `<span class="c-out">− ${K0(r.out)}</span>` : '' }
     ], lines.reverse(), ['Total', '', `<span class="c-in">+ ${K0(inn)}</span>`, `<span class="c-out">− ${K0(out)}</span>`]) : noneP('Nothing entered today yet.')}</div>
     <div class="card"><h2>Who owes us most<a class="link" href="#balances">All customers →</a></h2>${top.length ? dataTable([
-      { h: 'Customer', f: c => `<b>${custLink(c.name)}</b>` }, { h: 'Open advance', num: 1, f: c => `<span class="c-out">${K0(c.owe)}</span>` }
+      { h: 'Customer', f: c => `<b>${custLink(c.name)}</b>` }, { h: 'Owes us', num: 1, f: c => `<span class="c-out">${K0(c.owe)}</span><br><span class="note">${owedText(c.owed)}</span>` }
     ], top) : noneP('Nobody owes us anything.')}</div>
   </div>
   ${openRoundsTable('Taken in total = advances + transport + private payment given so far. Click a name for the receipt or to press Settle now.')}`;
