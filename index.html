@@ -400,9 +400,14 @@ function deriveIntake(upTo) {
   // A part ("settle later") counts on the day it came in; a settling row counts on the day it was settled.
   S.intake.forEach((r, i) => { const d = isPart(r) ? r.date || '' : r.settledOn || r.date || ''; if (ok(d)) events.push({ date: d, kind: 1, r, i }); });
   events.sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind || x.i - y.i);
-  const bal = {}, out = [], pend = {};
+  const bal = {}, out = [], pend = {}, kt = {}; // kt: transport / private given on the Advance form since the last settlement
   events.forEach(e => {
-    if (e.kind === 0) { const c = norm(e.a.customer); if (c) bal[c] = (bal[c] || 0) + num(e.a.amount); return; }
+    if (e.kind === 0) {
+      const c = norm(e.a.customer); if (!c) return;
+      bal[c] = (bal[c] || 0) + num(e.a.amount);
+      const kk = advKind(e.a); if (kk !== 'adv') { kt[c] = kt[c] || { tr: 0, pv: 0 }; kt[c][kk] += num(e.a.amount); }
+      return;
+    }
     const c = norm(e.r.customer);
     const value = num(e.r.grams) * num(e.r.price);
     const tr = num(e.r.transport), mc = num(e.r.mc), pv = num(e.r.priv);
@@ -422,7 +427,7 @@ function deriveIntake(upTo) {
     parts.forEach(j => { const p = S.intake[j]; gv += num(p.grams) * num(p.price); gg += num(p.grams); gtr += num(p.transport); gmc += num(p.mc); gpv += num(p.priv); });
     const adv = bal[c] || 0;
     const pay = gv - adv - gtr - gmc - gpv;
-    bal[c] = pay < 0 ? -pay : 0;
+    bal[c] = pay < 0 ? -pay : 0; kt[c] = { tr: 0, pv: 0 };
     parts.forEach(j => { Object.assign(out[j], { waiting: false, settledBy: e.i, status: 'Part · settled ' + dshort(e.date) }); });
     out[e.i] = { value, adv, pay, given: adv + gtr + gpv, left: bal[c], cashOut: Math.max(0, pay) + tr + pv, partOut: tr + pv, payOut: Math.max(0, pay), payDate: e.date,
       parts: parts.length, group: parts.length ? { grams: gg, value: gv, tr: gtr, mc: gmc, pv: gpv } : null,
@@ -431,7 +436,8 @@ function deriveIntake(upTo) {
   // What each customer owes us now = open advance + transport and private payment given on parts not settled yet
   const owed = {}, owe = {};
   new Set([...Object.keys(bal), ...Object.keys(pend)]).forEach(c => {
-    const p = pend[c] || [], o = { adv: bal[c] || 0, tr: p.reduce((t, j) => t + num(S.intake[j].transport), 0), pv: p.reduce((t, j) => t + num(S.intake[j].priv), 0) };
+    const p = pend[c] || [], k2 = kt[c] || { tr: 0, pv: 0 };
+    const o = { adv: (bal[c] || 0) - k2.tr - k2.pv, tr: k2.tr + p.reduce((t, j) => t + num(S.intake[j].transport), 0), pv: k2.pv + p.reduce((t, j) => t + num(S.intake[j].priv), 0) };
     o.total = o.adv + o.tr + o.pv; owed[c] = o; owe[c] = o.total;
   });
   return { rows: out, bal, owe, owed };
@@ -439,6 +445,10 @@ function deriveIntake(upTo) {
 // "K 7,100 (advance 6,000 · transport 600 · private 500)"
 const owedText = o => !o || !o.total ? '' : [o.adv ? 'advance ' + K0(o.adv) : '', o.tr ? 'transport ' + K0(o.tr) : '', o.pv ? 'private ' + K0(o.pv) : ''].filter(Boolean).join(' · ');
 const isPart = r => /^later/i.test(String(r.settle || ''));
+// Money given to a customer without minerals: "What for" = Advance (default), Transport or Private payment
+const KIND_OPTS = ['Advance', 'Transport', 'Private payment'];
+const advKind = a => /^transport/i.test(String((a && a.kind) || '')) ? 'tr' : /^private/i.test(String((a && a.kind) || '')) ? 'pv' : 'adv';
+const advWhat = a => ({ adv: 'Advance taken', tr: 'Transport given', pv: 'Private payment given' })[advKind(a)];
 // Parts still waiting to be settled, per customer: { key: { name, idx: [...], grams, value, tr, mc, pv, from } }
 function waitingParts() {
   const d = deriveIntake().rows, w = {};
@@ -537,7 +547,7 @@ function cashMoves() {
       if (x.payOut) mv.push({ date: x.payDate, what: 'Minerals settled', who: r.customer, inn: 0, out: x.payOut });
     } else if (x.cashOut) mv.push({ date: r.date, what: x.parts ? 'Minerals settled' : 'Minerals bought', who: r.customer, inn: 0, out: x.cashOut });
   });
-  S.advances.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: 'Advance given', who: r.customer, inn: 0, out: num(r.amount) }); });
+  S.advances.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: ({ adv: 'Advance given', tr: 'Transport given', pv: 'Private payment given' })[advKind(r)], who: r.customer, inn: 0, out: num(r.amount) }); });
   S.expenses.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: r.category || 'Expense', who: r.desc, inn: 0, out: num(r.amount) }); });
   S.milkBought.forEach(r => { if (num(r.amount)) mv.push({ date: r.date, what: 'Milk bought', who: r.from, inn: 0, out: num(r.amount) }); });
   S.salaries.forEach(r => { if (r.status === 'Paid' && num(r.salary)) mv.push({ date: r.paidOn || todayStr(), what: 'Salary paid', who: r.name, inn: 0, out: num(r.salary) }); });
@@ -621,10 +631,11 @@ const SHEETS = {
     cols: [
       { k: 'date', h: 'Date', t: 'date', w: 150 },
       { k: 'customer', h: 'Customer name', t: 'text', list: 'l-customers', w: 230 },
-      { k: 'amount', h: 'Advance (K)', t: 'num', w: 130, total: 'K' },
+      { k: 'kind', h: 'What for', t: 'select', opts: KIND_OPTS, w: 160 },
+      { k: 'amount', h: 'Amount (K)', t: 'num', w: 130, total: 'K' },
       { k: 'note', h: 'Note', t: 'text', w: 220 }
     ],
-    blank: () => ({ date: todayStr(), customer: '', amount: '', note: 'Cash' })
+    blank: () => ({ date: todayStr(), customer: '', kind: 'Advance', amount: '', note: 'Cash' })
   },
   startAdv: {
     cols: [
@@ -915,8 +926,8 @@ const tblCashIn = rs => rs.length ? dataTable([
 ], rs, ['Total', '', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No other money in.');
 const tblAdvances = (rs, withDate) => rs.length ? dataTable([
   ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
-  { h: 'Customer', f: r => `<b>${custLink(r.customer)}</b>` }, { h: 'Note', f: r => esc(r.note) }, { h: 'Advance', num: 1, f: r => K0(num(r.amount)) }
-], rs, [...(withDate ? [''] : []), 'Total', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No advances given.');
+  { h: 'Customer', f: r => `<b>${custLink(r.customer)}</b>` }, { h: 'What for', f: r => esc(KIND_OPTS[['adv', 'tr', 'pv'].indexOf(advKind(r))]) }, { h: 'Note', f: r => esc(r.note) }, { h: 'Amount', num: 1, f: r => K0(num(r.amount)) }
+], rs, [...(withDate ? [''] : []), 'Total', '', '', K0(sum(rs, r => num(r.amount)))]) : noneP('No advances given.');
 const tblSales = (rs, withDate) => rs.length ? dataTable([
   ...(withDate ? [{ h: 'Date', f: r => dshort(r.date) }] : []),
   { h: 'Sold to', f: r => `<b>${esc(r.buyer)}</b>` }, { h: 'Minerals', num: 1, f: r => G(num(r.grams)) }, { h: 'Price per g', num: 1, f: r => K(num(r.price)) }, { h: 'Total', num: 1, f: r => K0(num(r.grams) * num(r.price)) },
@@ -1279,7 +1290,7 @@ function renderMilkStock() {
 
 V.salaries = () => head('Employees & salaries', 'Every employee: job, monthly salary and days off. When a salary is marked "Paid", it is taken off the cash on the "Paid on" date.') + sheetBlock('salaries', 'Add employee');
 
-V.advances = () => head('Advances given', 'Money paid to a customer before they bring minerals. It is taken off the cash now, and off what they get the next time they bring minerals.') + sheetBlock('advances', 'Add advance');
+V.advances = () => head('Advances given', 'Money given to a customer before their minerals are settled: an advance, transport or a private payment (choose under "What for"). It is taken off the cash now, and off what they get when they are settled.') + sheetBlock('advances', 'Add advance');
 
 V.intake = () => head('Minerals brought in', 'A customer brings minerals. The open advance, transport, machine cost and any private payment are taken off, and you see what to pay.') + `
   <div class="legend-row"><span><i style="background:var(--surface)"></i>You type</span><span><i style="background:var(--calc)"></i>Calculated</span>
@@ -1329,7 +1340,7 @@ V.customer = () => {
   const k = norm(selCust), intakeD = deriveIntake().rows;
   const ev = [];
   S.startAdv.forEach(a => { if (norm(a.customer) === k) ev.push({ date: '', kind: 0, what: 'Owed before the start', note: a.note, adv: num(a.amount) }); });
-  S.advances.forEach(a => { if (norm(a.customer) === k) ev.push({ date: a.date || '', kind: 0, what: 'Advance given', note: a.note, adv: num(a.amount) }); });
+  S.advances.forEach(a => { if (norm(a.customer) === k) ev.push({ date: a.date || '', kind: 0, what: ({ adv: 'Advance given', tr: 'Transport given', pv: 'Private payment given' })[advKind(a)], note: a.note, adv: num(a.amount) }); });
   S.intake.forEach((r, i) => { if (norm(r.customer) === k) ev.push({ date: r.date || '', kind: 1, what: 'Brought minerals', r, d: intakeD[i] || {} }); });
   ev.sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind);
   let bal = 0;
@@ -1393,10 +1404,13 @@ function roundCard(R, n, name) {
   const dates = [...R.advs.map(e => e.date), ...rows.map(r => r.date)].filter(Boolean).sort();
   const span = dates.length ? (dshort(dates[0]) + (dates[dates.length - 1] !== dates[0] ? ' – ' + dshort(dates[dates.length - 1]) : '')) : '';
   const machines = rows.filter(r => num(r.mc)).length;
-  const visits = rows.filter(r => num(r.transport)).length, advN = R.advs.filter(e => !e.start).length, given = owes + tr + pv;
+  const trA = sum(R.advs.filter(e => !e.start && advKind(e.a) === 'tr'), e => num(e.a.amount)), pvA = sum(R.advs.filter(e => !e.start && advKind(e.a) === 'pv'), e => num(e.a.amount));
+  const realAdv = R.advs.filter(e => !e.start && advKind(e.a) === 'adv');
+  const visits = rows.filter(r => num(r.transport)).length + R.advs.filter(e => !e.start && advKind(e.a) === 'tr').length, advN = realAdv.length, given = owes + tr + pv;
   const prices = [...new Set(rows.map(r => num(r.price)))];
   const lines = [
-    ...R.advs.map(e => ({ date: e.date, what: e.start ? 'Owed before the start' : 'Advance taken', note: e.a.note, amt: num(e.a.amount) })),
+    ...R.advs.map(e => { const kk = e.start ? 'adv' : advKind(e.a), a = num(e.a.amount);
+      return { date: e.date, what: e.start ? 'Owed before the start' : advWhat(e.a), note: e.a.note, amt: kk === 'adv' ? a : undefined, tr: kk === 'tr' ? a : 0, pv: kk === 'pv' ? a : 0 }; }),
     ...rows.map((r, j) => ({ date: r.date, what: R.items.length === 1 ? 'Minerals brought' : (isPart(r) ? 'Part ' + (j + 1) : 'Last part'), g: num(r.grams), machine: r.machine, tr: num(r.transport), pv: num(r.priv) }))
   ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const head2 = R.open ? chip('Not settled yet', 'warn') : chip('Settled ' + dshort(R.on), 'in');
@@ -1414,10 +1428,10 @@ function roundCard(R, n, name) {
     <div class="qprev" style="max-width:560px;margin-top:12px">
       ${ln('<b>1. Given to the customer this round</b>', '')}
       ${R.carry ? ln('Still owed from the round before', K0(R.carry)) : ''}
-      ${R.advs.filter(e => !e.start).length ? ln(`Advance${advN === 1 ? '' : 's'} taken (${advN})`, K0(sum(R.advs.filter(e => !e.start), e => num(e.a.amount)))) : ''}
+      ${advN ? ln(`Advance${advN === 1 ? '' : 's'} taken (${advN})`, K0(sum(realAdv, e => num(e.a.amount)))) : ''}
       ${R.advs.some(e => e.start) ? ln('Owed before the start', K0(sum(R.advs.filter(e => e.start), e => num(e.a.amount)))) : ''}
-      ${ln(`Transport, cash given (${visits} visit${visits === 1 ? '' : 's'})`, K0(tr))}
-      ${ln('Private payment, cash given', K0(pv))}
+      ${ln(`Transport, cash given (${visits} time${visits === 1 ? '' : 's'})`, K0(tr + trA))}
+      ${ln('Private payment, cash given', K0(pv + pvA))}
       ${ln('= Given in total', `<b class="c-out">${K0(given)}</b>`, 'big')}
       <div style="height:10px"></div>
       ${ln('<b>2. Settlement</b>', '')}
@@ -1449,6 +1463,10 @@ function roundSum(R) {
   const t = { n: rows.length, g: sum(rows, r => num(r.grams)), value: sum(rows, r => num(r.grams) * num(r.price)), tr: sum(rows, r => num(r.transport)), mc: sum(rows, r => num(r.mc)), pv: sum(rows, r => num(r.priv)),
     machines: rows.filter(r => num(r.mc)).length, visits: rows.filter(r => num(r.transport)).length, advSum, advN: R.advs.filter(e => !e.start).length, carry: R.carry, owes: R.carry + advSum, since: dates[0] || '' };
   t.taken = t.owes + t.tr + t.pv; t.pay = t.value - t.owes - t.tr - t.mc - t.pv;
+  // transport / private given on the Advance form (no minerals that day): part of owes, shown under their own name
+  const ka = R.advs.filter(e => !e.start);
+  t.trA = sum(ka.filter(e => advKind(e.a) === 'tr'), e => num(e.a.amount)); t.pvA = sum(ka.filter(e => advKind(e.a) === 'pv'), e => num(e.a.amount));
+  t.trN = ka.filter(e => advKind(e.a) === 'tr').length; t.advN = ka.filter(e => advKind(e.a) === 'adv').length; t.advOnly = t.owes - t.trA - t.pvA;
   return t;
 }
 // Every customer with parts waiting: the whole open round on one line
@@ -1458,10 +1476,10 @@ function openRoundsTable(note) {
   return `<div class="card"><h2>Waiting for the rest (rounds not settled yet)</h2>${dataTable([
     { h: 'Customer', f: r => `<b>${custLink(r.name)}</b>` }, { h: 'Since', f: r => dshort(r.since) },
     { h: 'Parts', num: 1, f: r => r.n }, { h: 'Minerals so far', num: 1, f: r => G(r.g) },
-    { h: 'Advances', num: 1, f: r => K0(r.owes) }, { h: 'Transport + private', num: 1, f: r => K0(r.tr + r.pv) },
+    { h: 'Advances', num: 1, f: r => K0(r.advOnly) }, { h: 'Transport + private', num: 1, f: r => K0(r.tr + r.pv + r.trA + r.pvA) },
     { h: 'Taken in total', num: 1, f: r => `<b class="c-out">${K0(r.taken)}</b>` },
     { h: 'If settled now', num: 1, f: r => r.pay >= 0 ? `pay <b class="c-in">${K0(r.pay)}</b>` : `owes <b class="c-out">${K0(-r.pay)}</b>` }
-  ], list, ['Total', '', sum(list, r => r.n), G(sum(list, r => r.g)), K0(sum(list, r => r.owes)), K0(sum(list, r => r.tr + r.pv)), K0(sum(list, r => r.taken)), ''])}<p class="note" style="margin:8px 0 0">${note}</p></div>`;
+  ], list, ['Total', '', sum(list, r => r.n), G(sum(list, r => r.g)), K0(sum(list, r => r.advOnly)), K0(sum(list, r => r.tr + r.pv + r.trA + r.pvA)), K0(sum(list, r => r.taken)), ''])}<p class="note" style="margin:8px 0 0">${note}</p></div>`;
 }
 // ---- Delete a customer: every delivery, advance and old balance with this name ----
 const custRows = name => { const k = norm(name); return ['intake', 'advances', 'startAdv'].flatMap(key => S[key].filter(r => norm(r.customer) === k).map(row => ({ key, row }))); };
@@ -1659,7 +1677,7 @@ function qStart(t) {
   qType = t; qMsg = ''; qConfirm = false;
   const d = todayStr();
   Q = t === 'intake' ? { date: d, customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '', settle: SETTLE_OPTS[0] }
-    : t === 'advance' ? { date: d, customer: '', amount: '', note: '' }
+    : t === 'advance' ? { date: d, customer: '', kind: KIND_OPTS[0], amount: '', note: '' }
     : t === 'expense' ? { date: d, category: 'Food', desc: '', amount: '' }
     : t === 'staffAdv' ? { date: d, desc: '', amount: '' }
     : t === 'sale' ? { date: d, buyer: '', grams: '', total: '', note: '' }
@@ -1686,7 +1704,7 @@ function qFormHtml() {
   const fields = {
     intake: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('grams', 'Minerals (g)', 'num', 'placeholder="e.g. 4.2"'), f('machine', 'Machine (optional)', 'select', ['', ...machineChoices()]),
       f('price', 'Price per g (K)', 'num'), f('transport', 'Transport (K)', 'num', 'placeholder="0"'), f('mc', 'Machine cost (K)', 'num'), f('priv', 'Private payment (K)', 'num', 'placeholder="0"'), f('settle', 'All minerals in?', 'select', SETTLE_OPTS)],
-    advance: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('amount', 'Advance (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')],
+    advance: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('kind', 'What for', 'select', KIND_OPTS), f('amount', 'Amount (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')],
     expense: [f('date', 'Date', 'date'), f('category', 'Category', 'select', EXP_CATS.filter(c => c !== 'Staff advance')), f('desc', 'What was it for', 'text', 'placeholder="e.g. 30 ltr diesel"'), f('amount', 'Amount (K)', 'num')],
     staffAdv: [f('date', 'Date', 'date'), f('desc', 'Employee', 'text', 'list="l-staff" placeholder="Name"'), f('amount', 'Amount (K)', 'num')],
     sale: [f('date', 'Date', 'date'), f('buyer', 'Sold to', 'text', 'list="l-buyers"'), f('grams', 'Minerals sold (g)', 'num'), f('total', 'Money received (K)', 'num'), f('note', 'Note', 'text', 'placeholder="e.g. $4900 × 19.6"')],
@@ -1722,26 +1740,26 @@ function qPreview() {
     const who = `<div class="adv"><b>${esc(name)}</b> ${knownCustomer(name) ? '' : chip('New customer', 'warn')} · owes us now: <b class="${oweNow > 0 ? 'c-out' : ''}">${K0(oweNow)}</b>${oweNow > 0 ? ` <span class="note">(${owedText(ow)})</span>` : ''}</div>`;
     if (qType === 'advance') {
       const a = num(Q.amount);
-      return who + ln('Owes now', K0(oweNow)) + ln('+ This advance', K0(a)) + ln('= Owes after', K0(oweNow + a), 'big') + boxes;
+      return who + ln('Owes now', K0(oweNow)) + ln('+ This ' + String(Q.kind || 'Advance').toLowerCase(), K0(a)) + ln('= Owes after', K0(oweNow + a), 'big') + boxes;
     }
     const value = num(Q.grams) * num(Q.price), tr = num(Q.transport), mc = num(Q.mc), pv = num(Q.priv);
     const R = openRoundOf(name), T = roundSum(R), later = qLater();
     const g = T.g + num(Q.grams), v = T.value + value, ttr = T.tr + tr, tmc = T.mc + mc, tpv = T.pv + pv;
-    const nParts = T.n + 1, nMach = T.machines + (mc ? 1 : 0), visits = T.visits + (tr ? 1 : 0);
+    const nParts = T.n + 1, nMach = T.machines + (mc ? 1 : 0), visits = T.visits + T.trN + (tr ? 1 : 0);
     const pay = v - T.owes - ttr - tmc - tpv, s_ = n => n === 1 ? '' : 's';
-    const advLines = R.advs.slice(-6).map(e => ln(`&nbsp;&nbsp;${e.start ? 'Owed before the start' : 'Advance ' + dshort(e.date)}`, K0(num(e.a.amount)))).join('') + (R.advs.length > 6 ? ln(`&nbsp;&nbsp;… ${R.advs.length - 6} more`, '') : '');
+    const advLines = R.advs.slice(-6).map(e => ln(`&nbsp;&nbsp;${e.start ? 'Owed before the start' : advWhat(e.a).replace(' taken', '').replace(' given', '') + ' ' + dshort(e.date)}`, K0(num(e.a.amount)))).join('') + (R.advs.length > 6 ? ln(`&nbsp;&nbsp;… ${R.advs.length - 6} more`, '') : '');
     return who +
       (later ? `<div class="adv note">Part from one machine. It goes into the stock, but <b>nothing is paid to the customer and the advance is not taken off yet</b>. When the last machine is done, enter that part with "Yes – settle now".</div>`
         : T.n ? `<div class="adv note">Last part: settles all ${nParts} parts of this round together.</div>` : '') +
       `<div class="ln"><span><b>This round so far</b>${T.since ? ' · since ' + dshort(T.since) : ''}</span><span></span></div>` +
       (R.carry ? ln('Still owed from the round before', K0(R.carry)) : '') + advLines +
-      ln(`Advances taken this round (${T.advN})`, K0(T.advSum)) +
-      ln('Transport given in cash' + (tr ? ' (incl. this)' : ''), K0(ttr)) + (tpv ? ln('Private payment given' + (pv ? ' (incl. this)' : ''), K0(tpv)) : '') +
+      ln(`Advances taken this round (${T.advN})`, K0(T.advOnly - R.carry)) +
+      ln('Transport given in cash' + (tr ? ' (incl. this)' : ''), K0(ttr + T.trA)) + (tpv + T.pvA ? ln('Private payment given' + (pv ? ' (incl. this)' : ''), K0(tpv + T.pvA)) : '') +
       ln(`= Customer has taken in total${R.carry ? ' (incl. owed before)' : ''}`, `<b class="c-out">${K0(T.owes + ttr + tpv)}</b>`, 'big') +
       `<div class="ln" style="margin-top:8px"><span><b>Settlement${later ? ' if this were the last part' : ''}</b></span><span></span></div>` +
       ln(`Minerals ${T.n ? `${T.n} part${s_(T.n)} ${G(T.g)} + ` : ''}this ${G(num(Q.grams))} = ${G(g)} × K ${num(Q.price).toLocaleString('en-US')}`, K0(v)) +
-      ln('− All advances' + (R.carry ? ' (incl. owed before)' : ''), '− ' + K0(T.owes)) +
-      (ttr ? ln(`− Transport (${visits} visit${s_(visits)})`, '− ' + K0(ttr)) : '') + (tmc ? ln(`− Machine cost (${nMach} machine${s_(nMach)})`, '− ' + K0(tmc)) : '') + (tpv ? ln('− Private payment', '− ' + K0(tpv)) : '') +
+      ln('− All advances' + (R.carry ? ' (incl. owed before)' : ''), '− ' + K0(T.advOnly)) +
+      (ttr + T.trA ? ln(`− Transport (${visits} time${s_(visits)})`, '− ' + K0(ttr + T.trA)) : '') + (tmc ? ln(`− Machine cost (${nMach} machine${s_(nMach)})`, '− ' + K0(tmc)) : '') + (tpv + T.pvA ? ln('− Private payment', '− ' + K0(tpv + T.pvA)) : '') +
       ln(later ? '= Would pay to customer' : '= Pay to customer now', `<span class="c-in">${K0(Math.max(0, pay))}</span>`, 'big') +
       ln(later ? 'Would still owe after' : 'Still owes after', `<span class="${pay < 0 ? 'c-out' : ''}">${K0(Math.max(0, -pay))}</span>`) + boxes;
   }
@@ -1758,7 +1776,7 @@ function qBuild() {
     need(String(Q.customer).trim(), 'Fill in the customer.'); need(num(Q.grams) > 0, 'Fill in the grams.'); need(num(Q.price) > 0, 'Fill in the price per gram.');
     return { date: Q.date, customer: canonCustomer(Q.customer), grams: num(Q.grams), price: num(Q.price), transport: isBlank(Q.transport) ? '' : num(Q.transport), mc: isBlank(Q.mc) ? '' : num(Q.mc), priv: isBlank(Q.priv) ? '' : num(Q.priv), settle: qLater() ? 'Later (more coming)' : 'Now', machine: Q.machine || '' };
   }
-  if (qType === 'advance') { need(String(Q.customer).trim(), 'Fill in the customer.'); need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, customer: canonCustomer(Q.customer), amount: num(Q.amount), note: Q.note || '' }; }
+  if (qType === 'advance') { need(String(Q.customer).trim(), 'Fill in the customer.'); need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, customer: canonCustomer(Q.customer), kind: Q.kind || KIND_OPTS[0], amount: num(Q.amount), note: Q.note || '' }; }
   if (qType === 'expense') { need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, category: Q.category, desc: Q.desc || '', by: '', amount: num(Q.amount) }; }
   if (qType === 'staffAdv') { need(String(Q.desc).trim(), 'Fill in the employee.'); need(num(Q.amount) > 0, 'Fill in the amount.'); return { date: Q.date, category: 'Staff advance', desc: canonStaff(Q.desc), by: '', amount: num(Q.amount) }; }
   if (qType === 'sale') {
