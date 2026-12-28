@@ -683,8 +683,7 @@ const SHEETS = {
       { k: 'transport', h: '− Transport', t: 'num', w: 105, total: 'K' },
       { k: 'mc', h: '− Machine cost', t: 'num', w: 120, total: 'K' },
       { k: 'priv', h: '− Private payment', t: 'num', w: 135, total: 'K' },
-      { k: 'settle', h: 'All in? Settle', t: 'select', opts: ['Now', 'Later (more coming)'], w: 175 },
-      { k: 'status', h: 'Parts', t: 'calc', f: 'text', w: 260 }
+      { k: 'status', h: 'Note', t: 'calc', f: 'text', w: 260 }
     ],
     blank: () => ({ date: todayStr(), customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '', settle: 'Now', typed: 1 })
   },
@@ -1326,7 +1325,7 @@ V.advances = () => head('Advances given', 'Money given to a customer before thei
 V.intake = () => head('Minerals brought in', 'A customer brings minerals. The open advance, transport, machine cost and any private payment are taken off, and you see what to pay.') + `
   <div class="legend-row"><span><i style="background:var(--surface)"></i>You type</span><span><i style="background:var(--calc)"></i>Calculated</span>
   <span>Minerals value = grams × K ${num(S.settings.buyPrice).toLocaleString('en-US')}. Machine cost K ${num(S.settings.machineCost).toLocaleString('en-US')}. <b>Open advance</b> = what the customer took before (advances, transport, private) · <b>Money today</b> = cash you give the customer today: type it, empty = nothing paid · <b>Total taken after minerals</b> = open advance + money today + transport + machine cost + private − minerals value: <i>owes K …</i> = the customer owes us, <i>we owe K …</i> = we still owe the customer (pay it later with "Advance to customer" → What for: Paying out what we owe).</span>
-  <span><b>Part from one machine, more coming?</b> Choose "Later (more coming)" under "All in? Settle". Nothing is paid and the advance is not taken off yet. When the last part comes, choose "Now": all parts are added up and settled in one go. No more parts coming? Press "Settle now" on the customer's page.</span></div>` + openRoundsTable('Taken in total = advances + transport + private payment given so far. Click a name for the full receipt.') + sheetBlock('intake', 'Add minerals brought in');
+  <span>Every delivery counts straight away: the minerals are taken off on the day they come in. More minerals the next day? Just add a new line.</span></div>` + openRoundsTable('Old parts entered as "settle later" before 28 Dec 2026. Click a name and press Settle now.') + sheetBlock('intake', 'Add minerals brought in');
 
 // latest date of a list and the total on that date: { date, total }
 const lastOf = (rs, f) => { const d = rs.map(r => r.date || '').filter(Boolean).sort().pop(); return d ? { date: d, total: sum(rs.filter(r => r.date === d), f) } : null; };
@@ -1498,7 +1497,7 @@ function roundCard(R, n, name) {
       ${settlement}
     </div>
     ${R.open && !rows.length ? '<p class="note" style="margin:10px 0 0">No minerals brought yet in this round.</p>' : ''}
-    ${canSettle ? `<div class="qactions no-print"><button class="btn save" data-settle="${esc(name)}">Settle now (no more coming)</button><span class="note">or enter the last part with "Yes – settle now"</span></div>` : ''}
+    ${canSettle ? `<div class="qactions no-print"><button class="btn save" data-settle="${esc(name)}">Settle now (no more coming)</button><span class="note">old part, entered before 28 Dec 2026</span></div>` : ''}
   </div>`;
 }
 function roundsHtml(k, intakeD) {
@@ -1746,7 +1745,7 @@ function qStart(t) {
     : { date: d, from: '', amount: '', note: '' };
 }
 const SETTLE_OPTS = ['Yes – settle now', 'No – more coming, settle later'];
-const qLater = () => Q.settle === SETTLE_OPTS[1];
+const qLater = () => false; // "All in? Settle" removed 28 Dec 2026: every delivery counts straight away
 const openAdvance = (name, date) => deriveIntake(date).bal[norm(name)] || 0;
 const knownCustomer = name => customerNames().some(n => norm(n) === norm(name));
 // use the spelling that is already in the list ("kajima" → "Kajima"), so one customer never becomes two
@@ -1765,7 +1764,7 @@ function qFormHtml() {
   const f = qField;
   const fields = {
     intake: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('grams', 'Minerals (g)', 'num', 'placeholder="e.g. 4.2"'), f('machine', 'Machine (optional)', 'select', ['', ...machineChoices()]),
-      f('price', 'Price per g (K)', 'num'), f('transport', 'Transport (K)', 'num', 'placeholder="0"'), f('mc', 'Machine cost (K)', 'num'), f('priv', 'Private payment (K)', 'num', 'placeholder="0"'), f('settle', 'All minerals in?', 'select', SETTLE_OPTS), f('payManual', 'Money today, cash to customer (K) – empty = 0', 'num', 'placeholder="0"')],
+      f('price', 'Price per g (K)', 'num'), f('transport', 'Transport (K)', 'num', 'placeholder="0"'), f('mc', 'Machine cost (K)', 'num'), f('priv', 'Private payment (K)', 'num', 'placeholder="0"'), f('payManual', 'Money today, cash to customer (K) – empty = 0', 'num', 'placeholder="0"')],
     advance: [f('date', 'Date', 'date'), f('customer', 'Customer', 'text', 'list="l-customers" placeholder="Type or pick a name"'), f('kind', 'What for', 'select', KIND_OPTS), f('amount', 'Amount (K)', 'num'), f('note', 'Note', 'text', 'placeholder="optional"')],
     expense: [f('date', 'Date', 'date'), f('category', 'Category', 'select', EXP_CATS.filter(c => c !== 'Staff advance')), f('desc', 'What was it for', 'text', 'placeholder="e.g. 30 ltr diesel"'), f('amount', 'Amount (K)', 'num')],
     staffAdv: [f('date', 'Date', 'date'), f('desc', 'Employee', 'text', 'list="l-staff" placeholder="Name"'), f('amount', 'Amount (K)', 'num')],
