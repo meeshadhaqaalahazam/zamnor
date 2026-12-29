@@ -407,11 +407,13 @@ function deriveIntake(upTo) {
   S.intake.forEach((r, i) => { const d = isPart(r) ? r.date || '' : r.settledOn || r.date || ''; if (ok(d)) events.push({ date: d, kind: 1, ord: 1, r, i }); });
   events.sort((x, y) => x.date.localeCompare(y.date) || x.ord - y.ord || (x.i || 0) - (y.i || 0));
   const bal = {}, out = [], pend = {}, kt = {}; // kt: transport / private given on the Advance form since the last settlement
+  const recent = {}; // advances (Advance form) since this customer's last delivery: [{ date, amount }]
   const pendGiven = c => (pend[c] || []).reduce((t, j) => t + num(S.intake[j].transport) + num(S.intake[j].priv) + partCash(S.intake[j]), 0);
   events.forEach(e => {
     if (e.kind === 0) {
       const c = norm(e.a.customer); if (!c) return;
       bal[c] = (bal[c] || 0) + num(e.a.amount);
+      if (advKind(e.a) !== 'po') (recent[c] = recent[c] || []).push({ date: e.date, amount: num(e.a.amount) });
       const kk = advKind(e.a); if (kk === 'tr' || kk === 'pv') { kt[c] = kt[c] || { tr: 0, pv: 0 }; kt[c][kk] += num(e.a.amount); }
       return;
     }
@@ -419,13 +421,15 @@ function deriveIntake(upTo) {
     const value = num(e.r.grams) * num(e.r.price);
     const tr = num(e.r.transport), mc = num(e.r.mc), pv = num(e.r.priv), cash = partCash(e.r);
     const openAdv = (bal[c] || 0) + pendGiven(c); // everything open before this row
+    const advToday = sum((recent[c] || []).filter(x => x.date === e.date), x => x.amount); recent[c] = [];
+    const prevBal = openAdv - advToday;              // balance from before today
     // Part from one machine, more coming: minerals go into stock, transport / private (and cash typed on it) are paid today,
     // the minerals are counted when the round is settled.
     if (isPart(e.r)) {
       const p = pend[c] = pend[c] || [];
       p.push(e.i);
       const given = openAdv + tr + pv + cash;
-      out[e.i] = { value, adv: 0, openAdv, money: cash, pay: cash, given, closed: 0, left: given, total: given, cashOut: tr + pv + cash, partOut: tr + pv + cash, payOut: 0, waiting: true, status: 'Waiting · part ' + p.length + ' · minerals counted when settled' };
+      out[e.i] = { value, adv: 0, openAdv, prevBal, advToday, deducted: given, toGive: 'waiting (old part)', money: cash, pay: cash, given, closed: 0, left: given, total: given, cashOut: tr + pv + cash, partOut: tr + pv + cash, payOut: 0, waiting: true, status: 'Waiting · part ' + p.length + ' · minerals counted when settled' };
       return;
     }
     // Settle: this row together with every part still waiting for this customer, in one calculation.
@@ -440,7 +444,7 @@ function deriveIntake(upTo) {
     bal[c] = pay - auto; kt[c] = { tr: 0, pv: 0 };
     if (Math.abs(bal[c]) < 0.005) bal[c] = 0;
     parts.forEach(j => { Object.assign(out[j], { waiting: false, settledBy: e.i, status: 'Part · settled ' + dshort(e.date) }); });
-    out[e.i] = { value, adv, money: pay, pay, auto, manual, typed: !!e.r.typed, given: adv + gtr + gpv + gcash, openAdv, closed: Math.max(0, adv - bal[c]), left: bal[c], total: bal[c],
+    out[e.i] = { value, adv, prevBal, advToday, deducted: gv - auto, toGive: auto, money: pay, pay, auto, manual, typed: !!e.r.typed, given: adv + gtr + gpv + gcash, openAdv, closed: Math.max(0, adv - bal[c]), left: bal[c], total: bal[c],
       cashOut: pay + tr + pv, partOut: tr + pv, payOut: pay, payDate: e.date,
       parts: parts.length, group: parts.length ? { grams: gg, value: gv, tr: gtr, mc: gmc, pv: gpv, cash: gcash } : null,
       status: parts.length ? `Settles ${parts.length + 1} parts · ${G(gg)}` + (e.r.settledOn && e.r.settledOn !== e.r.date ? ' · settled ' + dshort(e.r.settledOn) : '') : '' };
@@ -673,16 +677,18 @@ const SHEETS = {
       { k: 'machine', h: 'Machine', t: 'select', opts: () => machineChoices(), w: 95 },
       { k: 'price', h: 'Price per g (K)', t: 'num', w: 115 },
       { k: 'value', h: 'Minerals value', t: 'calc', f: 'K', total: 'K', w: 135 },
-      { k: 'openAdv', h: 'Open advance (taken before)', t: 'calc', f: 'bal', w: 170 },
-      { k: 'payManual', h: 'Money today (cash to customer) – type it', t: 'num', w: 220, totalFrom: 'money',
-        ph: (d, row) => !d ? '' : row && !row.typed ? (d.waiting || d.settledBy !== undefined ? '' : 'auto ' + K0(Math.max(0, d.auto || 0)) + ' (old row)')
-          : d.waiting || d.settledBy !== undefined ? 'cash given today, if any' : 'empty = 0' + (d.auto > 0.005 ? ' · settles at ' + K0(d.auto) : ''),
-        warn: (d, row) => d && row && !row.typed && !d.waiting && d.settledBy === undefined && !isBlank(row.payManual) && num(row.payManual) < Math.max(0, d.auto || 0) - 0.005 ? `Old row: less than ${K0(Math.max(0, d.auto || 0))} is not possible, ${K0(Math.max(0, d.auto || 0))} is counted.` : '' },
-      { k: 'total', h: 'Total taken after minerals (open + money today + costs − minerals)', t: 'calc', f: 'bal', w: 250, strong: 1 },
-      { k: 'stillOwes', h: 'Still owes after', t: 'calc', f: 'owes', w: 190 },
+      { k: 'prevBal', h: '− Previous balance (taken before)', t: 'calc', f: 'prev', w: 190 },
+      { k: 'advToday', h: '− Advance today', t: 'calc', f: 'K', w: 130 },
       { k: 'transport', h: '− Transport', t: 'num', w: 105, total: 'K' },
       { k: 'mc', h: '− Machine cost', t: 'num', w: 120, total: 'K' },
       { k: 'priv', h: '− Private payment', t: 'num', w: 135, total: 'K' },
+      { k: 'deducted', h: '= Total deducted', t: 'calc', f: 'K', w: 140, strong: 1 },
+      { k: 'toGive', h: '= To give the customer (value − deducted)', t: 'calc', f: 'give', w: 230, strong: 1 },
+      { k: 'payManual', h: 'Money given today – type it', t: 'num', w: 190, totalFrom: 'money',
+        ph: (d, row) => !d ? '' : row && !row.typed ? (d.waiting || d.settledBy !== undefined ? '' : 'auto ' + K0(Math.max(0, d.auto || 0)) + ' (old row)')
+          : d.waiting || d.settledBy !== undefined ? 'cash given today, if any' : 'empty = 0' + (d.auto > 0.005 ? ' · give ' + K0(d.auto) : ''),
+        warn: (d, row) => d && row && !row.typed && !d.waiting && d.settledBy === undefined && !isBlank(row.payManual) && num(row.payManual) < Math.max(0, d.auto || 0) - 0.005 ? `Old row: less than ${K0(Math.max(0, d.auto || 0))} is not possible, ${K0(Math.max(0, d.auto || 0))} is counted.` : '' },
+      { k: 'stillOwes', h: 'Still owes after', t: 'calc', f: 'owes', w: 190 },
       { k: 'status', h: 'Note', t: 'calc', f: 'text', w: 260 }
     ],
     blank: () => ({ date: todayStr(), customer: '', grams: '', price: S.settings.buyPrice, transport: S.settings.transport, mc: S.settings.machineCost, priv: '', settle: 'Now', typed: 1 })
@@ -724,6 +730,8 @@ function fmtCell(f, v) {
   if (f === 'pay') return v < 0 ? 'K 0.00 (all off advance)' : K(v);
   if (f === 'lost') return lostText(v);
   if (f === 'bal') return balWords(v);
+  if (f === 'prev') return v < -0.005 ? 'we owed ' + K0(-v) : K(v);
+  if (f === 'give') return typeof v === 'string' ? esc(v) : v > 0.005 ? K(v) : v < -0.005 ? 'K 0 (owes ' + K0(-v) + ')' : K(0);
   if (f === 'owes') return v > 0.005 ? K(v) : v < -0.005 ? 'K 0 (we owe ' + K0(-v) + ')' : K(0);
   if (f === 'dK' || f === 'dG') { const t = f === 'dK' ? K0 : G; return Math.abs(v) < 0.005 ? 'matches' : (v < 0 ? 'short ' : '+ ') + t(Math.abs(v)); }
   return esc(v);
@@ -1466,13 +1474,13 @@ function roundCard(R, n, name) {
         ln('Still owes after', word(after));
     })() :
     ln('<b>2. Settlement</b>', '') +
-    ln('Open advance (from 1.)', K0(given)) +
-    ln(R.open ? 'Money today (not settled yet)' : 'Money given today (cash to customer)', K0(today)) +
-    (mc ? ln(`+ Machine cost (${machines} machine${machines === 1 ? '' : 's'})`, K0(mc)) : '') +
-    ln(`− Minerals ${G(g)} × K ${prices.length === 1 ? prices[0].toLocaleString('en-US') : '…'}`, '− ' + K0(value)) +
-    ln(R.open ? '= If settled now with no money today' : '= Total taken after minerals', word(after), 'big') +
-    ln(R.open ? 'Would still owe after' : 'Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : 'K 0') +
-    (R.open && after < -0.005 ? `<p class="note" style="margin:6px 0 0">To settle at K 0, give the customer ${K0(-after)} when you settle.</p>` : '');
+    ln(`Minerals ${G(g)} × K ${prices.length === 1 ? prices[0].toLocaleString('en-US') : '…'}`, K0(value)) +
+    ln('− Taken before (from 1.)', given < 0 ? '+ ' + K0(-given) + ' <span class="note">(we owed)</span>' : '− ' + K0(given)) +
+    (mc ? ln(`− Machine cost (${machines} machine${machines === 1 ? '' : 's'})`, '− ' + K0(mc)) : '') +
+    ln('= Total deducted', K0(given + mc)) +
+    ln('= To give the customer', value - given - mc > 0.005 ? `<b class="c-in">${K0(value - given - mc)}</b>` : `K 0 <span class="note">(owes ${K0(given + mc - value)})</span>`, 'big') +
+    ln(R.open ? 'Money given today (not settled yet)' : 'Money given today (cash to customer)', K0(today)) +
+    ln(R.open ? 'Would still owe after' : 'Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : after < -0.005 ? `K 0 <span class="note c-in">(we owe ${K0(-after)})</span>` : 'K 0');
   return `<div class="card round${R.open ? ' count-todo' : ''}" data-round="${n}">
     <h2>${esc(name)} · Round ${n}${span ? ' · ' + span : ''} ${head2}<span class="actions no-print" style="margin-left:auto"><button class="btn" data-print-round="${n}">Print</button></span></h2>
     ${lines.length ? dataTable([
@@ -1815,22 +1823,27 @@ function qPreview() {
     return who +
       (later ? `<div class="adv note">Part from one machine. It goes into the stock; the minerals are counted when the round is settled. Money typed under "Money today" is given now.</div>`
         : T.n ? `<div class="adv note">Last part: settles all ${nParts} parts of this round together.</div>` : '') +
-      `<div class="ln"><span><b>Taken before (open advance)</b>${T.since ? ' · since ' + dshort(T.since) : ''}</span><span></span></div>` +
+      (!later ? '' : `<div class="ln"><span><b>Taken before (open advance)</b>${T.since ? ' · since ' + dshort(T.since) : ''}</span><span></span></div>` +
       (R.carry > 0.005 ? ln('Still owed from the round before', K0(R.carry)) : R.carry < -0.005 ? ln('We owed the customer from before', '− ' + K0(-R.carry)) : '') + advLines +
       (T.advN ? ln(`Advances taken this round (${T.advN})`, K0(T.advOnly - R.carry)) : '') +
       (ttr + T.trA ? ln('Transport given in cash' + (tr ? ' (incl. this)' : ''), K0(ttr + T.trA)) : '') + (tpv + T.pvA ? ln('Private payment given' + (pv ? ' (incl. this)' : ''), K0(tpv + T.pvA)) : '') +
       (T.cash ? ln('Money given on parts', K0(T.cash)) : '') +
-      ln('= Open advance', `<b class="${open0 > 0 ? 'c-out' : ''}">${K0(open0)}</b>`, 'big') +
+      ln('= Open advance', `<b class="${open0 > 0 ? 'c-out' : ''}">${K0(open0)}</b>`, 'big')) +
       (later
         ? ln('+ Money today (cash to customer)', K0(money)) + ln('= Taken so far (minerals counted when settled)', word(open0 + money), 'big')
-        : `<div class="ln" style="margin-top:8px"><span><b>Settlement</b></span><span></span></div>` +
-          ln('Open advance', K0(open0)) +
-          ln('+ Money today (cash to customer)', isBlank(Q.payManual) ? '<span class="note">not typed = K 0</span>' : K0(money)) +
-          (T.mc + mc ? ln(`+ Machine cost (${nMach} machine${s_(nMach)})`, K0(T.mc + mc)) : '') +
-          ln(`− Minerals ${T.n ? `${T.n} part${s_(T.n)} ${G(T.g)} + ` : ''}this ${G(num(Q.grams))} = ${G(g)} × K ${num(Q.price).toLocaleString('en-US')}`, '− ' + K0(v)) +
-          ln('= Total taken after minerals', word(after), 'big') +
-          ln('Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : 'K 0') +
-          (after0 < -0.005 ? `<div class="adv note">To settle at K 0, type ${K0(-after0)} under "Money today".</div>` : '')) +
+        : (() => {
+            const advTodayQ = sum(R.advs.filter(e => !e.start && e.date === Q.date && advKind(e.a) !== 'po'), e => num(e.a.amount));
+            const prevQ = open0 - tr - pv - advTodayQ, ded = open0 + T.mc + mc, give = v - ded;
+            return `<div class="ln" style="margin-top:8px"><span><b>Settlement</b></span><span></span></div>` +
+              ln(`Minerals ${T.n ? `${T.n} part${s_(T.n)} ${G(T.g)} + ` : ''}this ${G(num(Q.grams))} = ${G(g)} × K ${num(Q.price).toLocaleString('en-US')}`, K0(v)) +
+              ln('− Previous balance (taken before)', prevQ < 0 ? '+ ' + K0(-prevQ) + ' <span class="note">(we owed)</span>' : '− ' + K0(prevQ)) +
+              (advTodayQ ? ln('− Advance today', '− ' + K0(advTodayQ)) : '') +
+              (ttr ? ln('− Transport', '− ' + K0(ttr)) : '') + (T.mc + mc ? ln(`− Machine cost (${nMach} machine${s_(nMach)})`, '− ' + K0(T.mc + mc)) : '') + (tpv ? ln('− Private payment', '− ' + K0(tpv)) : '') +
+              ln('= Total deducted', K0(ded)) +
+              ln('= To give the customer', give > 0.005 ? `<b class="c-in">${K0(give)}</b>` : `K 0 <span class="note">(owes ${K0(-give)})</span>`, 'big') +
+              ln('Money given today (typed)', isBlank(Q.payManual) ? '<span class="note">not typed = K 0</span>' : K0(money)) +
+              ln('Still owes after', after > 0.005 ? `<b class="c-out">${K0(after)}</b>` : after < -0.005 ? `K 0 <span class="note c-in">(we owe ${K0(-after)})</span>` : 'K 0');
+          })()) +
       (() => { return '';       })() + boxes;
   }
   if (qType === 'sale') {
